@@ -344,10 +344,10 @@ function vOrder() {
   if (!STAFF.length) return `<div class="card empty">Belum ada data staf. Admin perlu mengisi daftar staf di Pengaturan.</div>`;
   if (!staffBy(S.who)) S.who = STAFF[0].id;
   const st = staffBy(S.who), q = S.oq.trim().toLowerCase(), cs = sup(S.oSup);
-  const inDept = i => S.allDept || S.oSup || i.dept === S.dept;
+  const mine = i => i.dept === S.dept ? 0 : 1;
   const res = S.oSup ? activeItems().filter(i => i.sup === S.oSup && (!q || i.name.toLowerCase().includes(q))).slice(0, 80)
-    : q.length < 2 ? [] : activeItems().filter(i => inDept(i) && (i.name.toLowerCase().includes(q) || supName(i.sup).toLowerCase().includes(q))).slice(0, 15);
-  const supOpts = SUPPLIERS.filter(x => x.active !== false).map(x => ({ x, n: activeItems().filter(i => i.sup === x.id).length, d: activeItems().some(i => i.sup === x.id && (S.allDept || i.dept === S.dept)) })).filter(o => o.d || o.x.id === S.oSup);
+    : q.length < 2 ? [] : activeItems().filter(i => i.name.toLowerCase().includes(q) || supName(i.sup).toLowerCase().includes(q)).sort((a, b) => mine(a) - mine(b)).slice(0, 20);
+  const supOpts = SUPPLIERS.filter(x => x.active !== false).map(x => ({ x, n: activeItems().filter(i => i.sup === x.id).length })).filter(o => o.n || o.x.id === S.oSup);
   const total = S.cart.reduce((a, c) => a + (c.price || 0) * c.qty, 0);
   const whoLabel = c => { if (c.review) return 'Barang baru · dicek admin'; const s = sup(c.sup); return s && s.who === st.role ? 'Kamu pesan langsung · tercatat Ordered' : WHO[s ? s.who : 'admin']; };
   const byS = {}; S.cart.filter(c => !c.review).forEach(c => byS[c.sup] = (byS[c.sup] || 0) + (c.price || 0) * c.qty);
@@ -360,11 +360,13 @@ function vOrder() {
       <label class="f" style="flex:1 1 160px">Dipesan oleh<select class="in" id="o-who">${STAFF.map(s => `<option value="${esc(s.id)}" ${s.id === S.who ? 'selected' : ''}>${esc(s.name)} · ${esc(s.dept)}</option>`).join('')}</select></label>
       <label class="f" style="flex:1 1 140px">Dibutuhkan tanggal<input class="in" type="date" id="o-need" value="${S.needBy}"></label>
     </div>
-    <div class="row">${DEPTS.map(d => `<button class="chip ${S.dept === d ? 'on' : ''}" data-dept="${d}">${d}</button>`).join('')}</div>
-    <label class="f">Supplier<select class="in" id="o-sup"><option value="">Semua supplier</option>${supOpts.map(o => `<option value="${esc(o.x.id)}" ${o.x.id === S.oSup ? 'selected' : ''}>${esc(o.x.name)} · ${o.n} barang</option>`).join('')}</select></label>
-    ${cs ? `<div class="facts"><div><span class="lab">Siapa yang pesan</span><b>${WHO[cs.who] || WHO.admin}</b></div><div><span class="lab">Termin</span><b>${esc(cs.terms || '—')}</b></div><div><span class="lab">Kirim</span><b>${esc(cs.days || '—')}</b></div><div><span class="lab">Min. order</span><b>${cs.moq ? rp(cs.moq) : '—'}</b></div></div>` : ''}
     <label class="f">${cs ? 'Saring barang ' + esc(cs.name) : 'Cari barang atau supplier'}<input class="in" id="o-q" type="search" placeholder="${cs ? 'Ketik untuk mempersempit daftar' : 'Nama barang atau supplier, mis. mozzarella, sukanda'}" value="${esc(S.oq)}" autocomplete="off"></label>
-    <div class="row" style="justify-content:space-between"><label class="small mute row" style="gap:6px"><input type="checkbox" id="o-all" ${S.allDept ? 'checked' : ''}> Semua departemen</label>${cs ? `<span class="small mute">${res.length} barang dari ${esc(cs.name)}</span>` : ''}</div>
+    <div class="row" style="align-items:flex-end">
+     <div class="f" style="flex:1 1 220px"><span class="lab">Untuk departemen</span><div class="row" style="gap:6px">${DEPTS.map(d => `<button class="chip ${S.dept === d ? 'on' : ''}" data-dept="${d}">${d}</button>`).join('')}</div></div>
+     <label class="f" style="flex:1 1 200px">Supplier<select class="in" id="o-sup"><option value="">Semua supplier</option>${supOpts.map(o => `<option value="${esc(o.x.id)}" ${o.x.id === S.oSup ? 'selected' : ''}>${esc(o.x.name)} · ${o.n} barang</option>`).join('')}</select></label>
+    </div>
+    ${cs ? `<div class="facts"><div><span class="lab">Siapa yang pesan</span><b>${WHO[cs.who] || WHO.admin}</b></div><div><span class="lab">Termin</span><b>${esc(cs.terms || '—')}</b></div><div><span class="lab">Kirim</span><b>${esc(cs.days || '—')}</b></div><div><span class="lab">Min. order</span><b>${cs.moq ? rp(cs.moq) : '—'}</b></div></div>` : ''}
+    ${cs ? `<div class="small mute">${res.length} barang dari ${esc(cs.name)}</div>` : ''}
     <div class="list" style="max-height:440px;overflow:auto">${res.map(i => `<button class="li" data-add="${esc(i.id)}"><span><b style="font-size:13.5px">${esc(i.name)}</b><br><span class="small mute">${esc(supName(i.sup))} · ${esc(i.unit)} · ${rp(i.price)}</span></span><span class="btn sm" aria-hidden="true">Tambah</span></button>`).join('') || (q.length >= 2 || cs ? `<div class="empty">Tidak ketemu. Ajukan sebagai barang baru di bawah.</div>` : '')}</div>
     <div class="row"><input class="in" id="o-new" placeholder="Tidak ada di daftar? Ketik nama barangnya" value="${esc(S.newItem)}" style="flex:1 1 200px"><button class="btn sm" id="o-newadd">Ajukan barang baru</button></div>
    </div>
