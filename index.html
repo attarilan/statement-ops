@@ -819,18 +819,18 @@ async function readPricelist() {
   const f = $('pl-file').files[0]; if (!f) { toast('Pilih file CSV dari Claude dulu'); return; }
   const text = await f.text(); let recs = [];
   try {
-    if (/^\s*[\[{]/.test(text)) { const j = JSON.parse(text); recs = (Array.isArray(j) ? j : j.items || []).map(r => ({ name: r.item || r.name, unit: r.unit, price: Number(String(r.price).replace(/[^\d.]/g, '')) })); }
+    if (/^\s*[\[{]/.test(text)) { const j = JSON.parse(text); recs = (Array.isArray(j) ? j : j.items || []).map(r => ({ name: r.item || r.name, unit: r.unit, dept: r.dept, price: Number(String(r.price).replace(/[^\d.]/g, '')) })); }
     else { const rows = parseCSV(text), h = rows[0].map(norm); const ix = k => h.findIndex(x => x === k || x.startsWith(k));
-      const ni = Math.max(ix('item'), ix('barang'), ix('name')), ui = Math.max(ix('unit'), ix('satuan')), pi = Math.max(ix('price'), ix('harga'));
+      const ni = Math.max(ix('item'), ix('barang'), ix('name')), ui = Math.max(ix('unit'), ix('satuan')), pi = Math.max(ix('price'), ix('harga')), di = Math.max(ix('dept'), ix('departemen'));
       if (ni < 0 || pi < 0) throw new Error('Kolom item/price tidak ditemukan');
-      recs = rows.slice(1).map(r => ({ name: (r[ni] || '').trim(), unit: ui >= 0 ? (r[ui] || '').trim() : '', price: Number(String(r[pi] || '').replace(/[^\d]/g, '')) })); }
+      recs = rows.slice(1).map(r => ({ name: (r[ni] || '').trim(), unit: ui >= 0 ? (r[ui] || '').trim() : '', dept: di >= 0 ? (r[di] || '').trim() : '', price: Number(String(r[pi] || '').replace(/[^\d]/g, '')) })); }
   } catch (e) { toast('File tidak bisa dibaca: ' + e.message); return; }
   recs = recs.filter(r => r.name && r.price > 0);
   const its = ITEMS.filter(i => i.sup === S.plSup), seen = new Set(), rows = [];
   recs.forEach(r => {
     const it = its.find(i => norm(i.name) === norm(r.name));
     if (it) { seen.add(it.id); rows.push({ kind: r.price > it.price ? 'up' : r.price < it.price ? 'down' : 'same', itemId: it.id, raw: r.name, name: it.name, unit: it.unit, old: it.price, nw: r.price, ok: r.price !== it.price }); }
-    else rows.push({ kind: 'new', itemId: null, raw: r.name, name: r.name, unit: r.unit || 'pcs', old: null, nw: r.price, ok: true });
+    else rows.push({ kind: 'new', itemId: null, raw: r.name, name: r.name, dept: DEPTS.includes(r.dept) ? r.dept : '', unit: r.unit || 'pcs', old: null, nw: r.price, ok: true });
   });
   its.filter(i => i.active !== false && !seen.has(i.id)).forEach(i => rows.push({ kind: 'missing', itemId: i.id, raw: '—', name: i.name, unit: i.unit, old: i.price, nw: null, ok: false }));
   const ord = { up: 0, down: 1, new: 2, missing: 3, same: 4 }; rows.sort((a, b) => ord[a.kind] - ord[b.kind]);
@@ -855,7 +855,7 @@ function vPricelist() {
 async function applyPricelist() {
   const t = today(), src = 'Daftar harga ' + (S.plFile || ''), rows = S.plRows.filter(r => r.ok), dept = (ITEMS.find(x => x.sup === S.plSup) || { dept: 'Kitchen' }).dept;
   await act(async () => {
-    await master(rows.map(r => r.kind === 'new' ? { col: 'items', id: newId('items'), data: { name: r.name, dept, sup: S.plSup, unit: r.unit, price: r.nw, active: true, hist: [{ date: t, price: r.nw, src }] } }
+    await master(rows.map(r => r.kind === 'new' ? { col: 'items', id: newId('items'), data: { name: r.name, dept: r.dept || dept, sup: S.plSup, unit: r.unit, price: r.nw, active: true, hist: [{ date: t, price: r.nw, src }] } }
       : r.kind === 'missing' ? { col: 'items', id: r.itemId, update: true, data: { active: false } }
       : { col: 'items', id: r.itemId, update: true, data: { price: r.nw, hist: arrayUnion({ date: t, price: r.nw, src }) } }));
     rows.forEach(r => r.itemId && delete HIST[r.itemId]);
