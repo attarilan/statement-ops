@@ -343,7 +343,9 @@ $('hbtns').addEventListener('click', e => {
 function vOrder() {
   if (!STAFF.length) return `<div class="card empty">Belum ada data staf. Admin perlu mengisi daftar staf di Pengaturan.</div>`;
   if (!staffBy(S.who)) S.who = STAFF[0].id;
-  const st = staffBy(S.who), q = S.oq.trim().toLowerCase(), cs = sup(S.oSup);
+  const st = staffBy(S.who), q = S.oq.trim().toLowerCase(), cs = sup(S.oSup), adm = isAdmin();
+  if (!adm && st.dept) S.dept = st.dept;
+  const pick = adm || S.pickWho || !LS.get('who');
   const mine = i => i.dept === S.dept ? 0 : 1;
   const res = S.oSup ? activeItems().filter(i => i.sup === S.oSup && (!q || i.name.toLowerCase().includes(q))).slice(0, 80)
     : q.length < 2 ? [] : activeItems().filter(i => i.name.toLowerCase().includes(q) || supName(i.sup).toLowerCase().includes(q)).sort((a, b) => mine(a) - mine(b)).slice(0, 20);
@@ -357,12 +359,13 @@ function vOrder() {
   <div class="grid2">
    <div class="card pad" style="display:flex;flex-direction:column;gap:12px">
     <div class="row" style="align-items:flex-end">
-      <label class="f" style="flex:1 1 160px">Dipesan oleh<select class="in" id="o-who">${STAFF.map(s => `<option value="${esc(s.id)}" ${s.id === S.who ? 'selected' : ''}>${esc(s.name)} · ${esc(s.dept)}</option>`).join('')}</select></label>
+      ${pick ? `<label class="f" style="flex:1 1 160px">Dipesan oleh<select class="in" id="o-who">${S.pickWho || !LS.get('who') ? '<option value="" selected disabled>Pilih nama kamu</option>' : ''}${STAFF.filter(s => s.active !== false).map(s => `<option value="${esc(s.id)}" ${s.id === S.who && !S.pickWho && LS.get('who') ? 'selected' : ''}>${esc(s.name)} · ${esc(s.dept)}</option>`).join('')}</select></label>`
+      : `<div class="f" style="flex:1 1 160px"><span class="lab">Dipesan oleh</span><div class="row" style="gap:8px;min-height:40px"><b style="font-size:15px">${esc(st.name)} · ${esc(st.dept)}</b><button class="btn sm" id="o-chwho">Bukan kamu? Ganti</button></div></div>`}
       <label class="f" style="flex:1 1 140px">Dibutuhkan tanggal<input class="in" type="date" id="o-need" value="${S.needBy}"></label>
     </div>
     <label class="f">${cs ? 'Saring barang ' + esc(cs.name) : 'Cari barang atau supplier'}<input class="in" id="o-q" type="search" placeholder="${cs ? 'Ketik untuk mempersempit daftar' : 'Nama barang atau supplier, mis. mozzarella, sukanda'}" value="${esc(S.oq)}" autocomplete="off"></label>
     <div class="row" style="align-items:flex-end">
-     <div class="f" style="flex:1 1 220px"><span class="lab">Untuk departemen</span><div class="row" style="gap:6px">${DEPTS.map(d => `<button class="chip ${S.dept === d ? 'on' : ''}" data-dept="${d}">${d}</button>`).join('')}</div></div>
+     ${adm ? `<div class="f" style="flex:1 1 220px"><span class="lab">Untuk departemen</span><div class="row" style="gap:6px">${DEPTS.map(d => `<button class="chip ${S.dept === d ? 'on' : ''}" data-dept="${d}">${d}</button>`).join('')}</div></div>` : ''}
      <label class="f" style="flex:1 1 200px">Supplier<select class="in" id="o-sup"><option value="">Semua supplier</option>${supOpts.map(o => `<option value="${esc(o.x.id)}" ${o.x.id === S.oSup ? 'selected' : ''}>${esc(o.x.name)} · ${o.n} barang</option>`).join('')}</select></label>
     </div>
     ${cs ? `<div class="facts"><div><span class="lab">Siapa yang pesan</span><b>${WHO[cs.who] || WHO.admin}</b></div><div><span class="lab">Termin</span><b>${esc(cs.terms || '—')}</b></div><div><span class="lab">Kirim</span><b>${esc(cs.days || '—')}</b></div><div><span class="lab">Min. order</span><b>${cs.moq ? rp(cs.moq) : '—'}</b></div></div>` : ''}
@@ -380,7 +383,7 @@ function vOrder() {
     <div style="border-top:1px solid var(--line);padding-top:10px;display:flex;justify-content:space-between"><span class="mute">Perkiraan total</span><b>${rp(total)}</b></div>
     ${moqWarn}
     <div class="small mute">${esc(S.dept)} bulan ini: ${jt(sp.mtd)}${sp.same ? ' · ' + pct(sp.mtd, sp.same) + ' vs tanggal yang sama bulan lalu' : ''}</div>
-    <button class="btn pri" id="o-submit" ${S.cart.length ? '' : 'disabled'}>Kirim order</button>
+    <button class="btn pri" id="o-submit" ${S.cart.length && !pick || S.cart.length && adm ? '' : 'disabled'}>${pick && !adm ? 'Pilih nama kamu dulu' : `Kirim order sebagai ${esc(st.name)} · ${esc(S.dept)}`}</button>
     <div class="small mute">Satu order dibuat per supplier.</div>
    </div>
   </div>${myOrders()}`;
@@ -392,7 +395,8 @@ function myOrders() {
 }
 function addCart(it) { const ex = S.cart.find(c => c.itemId === it.id); if (ex) ex.qty += 1; else S.cart.push({ itemId: it.id, name: it.name, unit: it.unit, qty: 1, price: it.price, sup: it.sup, review: false }); }
 async function submitOrder() {
-  const st = staffBy(S.who), groups = {};
+  if (!isAdmin() && (S.pickWho || !LS.get('who'))) { toast('Pilih nama kamu dulu'); return; }
+  const st = staffBy(S.who), groups = {}, dept = isAdmin() ? S.dept : (st.dept || S.dept);
   S.cart.forEach(c => { const k = c.review ? 'review' : c.sup; (groups[k] = groups[k] || []).push(c); });
   const day = today(), ymd = day.slice(2).replace(/-/g, ''), cref = doc(db, 'counters', ymd);
   const made = await runTransaction(db, async tx => {
@@ -401,7 +405,7 @@ async function submitOrder() {
       n++; const no = `ORD-${ymd}-${String(n).padStart(3, '0')}`;
       const s = k === 'review' ? null : sup(k); const self = !!(s && s.who === st.role);
       tx.set(doc(db, 'orders', no), {
-        supId: s ? s.id : null, supName: s ? s.name : null, dept: S.dept, by: st.id, byName: st.name,
+        supId: s ? s.id : null, supName: s ? s.name : null, dept, by: st.id, byName: st.name,
         status: self ? 'Ordered' : 'Requested', createdAt: day, createdTs: serverTimestamp(), neededBy: S.needBy, orderedAt: self ? day : null,
         lines: cs.map(c => ({ itemId: c.itemId, name: c.name, unit: c.unit, qty: c.qty, qtyRec: null, price: c.price, review: c.review }))
       });
@@ -895,6 +899,7 @@ M.addEventListener('click', async e => {
   else if (t.id === 'o-newadd') { const n = $('o-new').value.trim(); if (!n) return; S.cart.push({ itemId: null, name: n, unit: 'pcs', qty: 1, price: null, sup: null, review: true }); S.newItem = ''; render(); }
   else if ((v = d('dq')) != null) { const c = S.cart[+v]; c.qty = Math.max(1, c.qty + Number(t.closest('[data-dq]').dataset.d)); render(); }
   else if ((v = d('rm')) != null) { S.cart.splice(+v, 1); render(); }
+  else if (t.id === 'o-chwho') { S.pickWho = true; render(); }
   else if (t.id === 'o-submit') act(submitOrder);
   else if ((v = d('order'))) openOrder(v);
   else if ((v = d('sst'))) { S.stStatus = v; render(); }
@@ -927,7 +932,7 @@ M.addEventListener('input', e => { if (e.target.id === 'o-new') S.newItem = e.ta
 M.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'g-pin') $('g-go').click(); });
 M.addEventListener('change', e => {
   const t = e.target;
-  if (t.id === 'o-who') { S.who = t.value; LS.set('who', t.value); S.dept = (staffBy(t.value) || {}).dept || S.dept; render(); }
+  if (t.id === 'o-who') { S.who = t.value; LS.set('who', t.value); S.pickWho = false; S.dept = (staffBy(t.value) || {}).dept || S.dept; render(); }
   else if (t.id === 'o-need') S.needBy = t.value;
   else if (t.id === 'o-sup') { S.oSup = t.value; S.oq = ''; render(); }
   else if (t.id === 'o-all') { S.allDept = t.checked; render(); }
