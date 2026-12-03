@@ -623,7 +623,8 @@ function openOrder(id) {
   const s = sup(o.supId), ls = o.lines || [], adm = isAdmin(), F = fin(o);
   const rcv = ['Received', 'Invoiced', 'Paid'].includes(o.status), editRec = adm && rcv && S.editRec === id;
   const steps = [['Requested', o.createdAt, 'oleh ' + staffName(o)], ['Ordered', o.orderedAt, o.orderedAt ? (s && s.who !== 'admin' ? WHO[s.who] : 'dipesan admin') : ''],
-  ['Received', o.receivedAt, o.receivedBy ? 'dicek oleh ' + o.receivedBy : ''], ['Invoiced', F.invoiceDate, F.invoiceNo ? 'invoice ' + F.invoiceNo + ' · ' + rp(F.invoiceAmt) + ' · jatuh tempo ' + fd(F.dueDate) : ''], ['Paid', F.paidAt, F.payRef || '']];
+  ['Received', o.receivedAt, o.receivedBy ? 'dicek oleh ' + o.receivedBy : ''], ['Invoiced', F.invoiceDate, F.invoiceNo ? 'invoice ' + F.invoiceNo + ' · ' + rp(F.invoiceAmt) + ' · jatuh tempo ' + fd(F.dueDate) : ''], ['Paid', F.paidAt, F.payRef || '']]
+    .map((x, k) => o.status !== 'Cancelled' && k > RANK[o.status] ? [x[0], null, ''] : x);
   let actH = '';
   if (adm) {
     if (o.status === 'Requested' && !o.supId) actH = `<div style="width:100%;display:flex;flex-direction:column;gap:10px"><div class="lab">Barang baru — tentukan supplier &amp; harga</div>
@@ -632,7 +633,7 @@ function openOrder(id) {
       <button class="btn pri" data-act="assign">Simpan &amp; tambahkan ke Item Master</button></div>`;
     else if (o.status === 'Requested') actH = `<button class="btn pri" data-act="order">Setujui &amp; tandai Ordered</button><button class="btn danger" data-act="cancel">Batalkan order</button>`;
     else if (o.status === 'Ordered') actH = `<button class="btn pri" data-act="receive">Terima barang ini</button><button class="btn danger" data-act="cancel">Batalkan order</button>`;
-    else if (o.status === 'Received') actH = `<div class="grid2" style="width:100%"><label class="f">No. invoice<input class="in" id="iv-no" placeholder="mis. SJ-88213"></label><label class="f">Nilai invoice (Rp)<input class="in" id="iv-amt" inputmode="numeric" value="${Math.round(recTotal(o))}"></label></div>
+    else if (o.status === 'Received') actH = `<div class="grid2" style="width:100%"><label class="f">No. invoice<input class="in" id="iv-no" placeholder="mis. SJ-88213" value="${esc(F.invoiceNo || '')}"></label><label class="f">Nilai invoice (Rp)<input class="in" id="iv-amt" inputmode="numeric" value="${Math.round(recTotal(o))}"></label></div>
       <div class="small mute" style="width:100%">Jatuh tempo dihitung dari termin ${esc(s ? s.name : 'supplier')} (${esc(s && s.terms || '—')}, ${s ? s.termsDays || 0 : 0} hari) → <b>${fd(addD(o.receivedAt || today(), s ? s.termsDays || 0 : 0))}</b></div>
       <div style="width:100%">${fileBox('iv-photo', 'Foto invoice' + (docsOf(o, 'inv').length ? ' (tambahan)' : ''), docsOf(o, 'inv').length ? docsOf(o, 'inv').length + ' file sudah tersimpan; yang baru ditambahkan' : '')}</div>
       <button class="btn pri" data-act="invoice">Catat invoice</button><button class="btn" data-act="invphoto">Simpan dokumen saja</button>`;
@@ -649,6 +650,7 @@ function openOrder(id) {
     ${fileBox('ad-file', 'File atau link', '')}<button class="btn" data-act="adddocs">Simpan dokumen</button></div></details>` : '';
   modal(`<div class="mhead"><div><h2>${esc(o.id)}</h2><div class="small mute">${esc(o.dept)} · ${esc(staffName(o))} · ${esc(o.supName || 'Belum ditentukan')} · dibutuhkan ${fd(o.neededBy)}</div></div><button class="x" data-close aria-label="Tutup">×</button></div>
   <div class="mbody">
+   ${adm ? `<div class="row"><button class="btn sm" data-act="edit">Edit semua kolom</button>${BACK[o.status] ? `<button class="btn sm" data-act="rollback">Kembalikan ke ${BACK[o.status](o)}</button>` : ''}<button class="btn sm" data-act="reorder">Pesan lagi</button></div>` : (live(o).length ? `<div class="row"><button class="btn sm" data-act="reorder">Pesan lagi</button></div>` : '')}
    <div class="row">${pill(o.status)} ${live(o).some(l => isShort(o, l)) ? pill('Short') : ''} ${adm && overdue(o) ? '<span class="pill st-Short">Telat bayar</span>' : ''}
     ${adm && ['Received', 'Invoiced', 'Paid'].includes(o.status) ? `<label class="small row" style="gap:6px;margin-left:auto"><input type="checkbox" data-esb="${esc(o.id)}" ${F.esb ? 'checked' : ''}> Sudah input ESB</label>` : ''}</div>
    <div class="facts"><div><span class="lab">Perkiraan</span><b>${rp(estTotal(o))}</b></div>${adm ? `<div><span class="lab">Invoice</span><b>${F.invoiceAmt ? rp(F.invoiceAmt) : '—'}</b></div><div><span class="lab">Jatuh tempo</span><b>${fd(F.dueDate)}</b></div>` : ''}<div><span class="lab">Siapa yang pesan</span><b>${s ? WHO[s.who] || WHO.admin : 'Ditentukan admin'}</b></div></div>
@@ -661,6 +663,116 @@ function openOrder(id) {
    ${!adm ? '<div class="small mute">Harga adalah perkiraan dari Item Master. Invoice dan pembayaran hanya bisa dilihat admin.</div>' : ''}
   </div>`);
   $('modal').dataset.order = id;
+}
+const STATUSES = ['Requested', 'Ordered', 'Received', 'Invoiced', 'Paid', 'Cancelled'];
+const RANK = { Requested: 0, Ordered: 1, Received: 2, Invoiced: 3, Paid: 4, Cancelled: 0 };
+const BACK_FROM = (o, to) => 'ke ' + to;
+const BACK = { Ordered: () => 'Requested', Received: () => 'Ordered', Invoiced: () => 'Received', Paid: () => 'Invoiced', Cancelled: o => o.orderedAt ? 'Ordered' : 'Requested' };
+const numP = v => { const x = String(v ?? '').replace(/[^\d]/g, ''); return x === '' ? null : Number(x); };   // rupiah: digits only, 1.500.000 -> 1500000
+const numQ = v => { const x = String(v ?? '').trim().replace(',', '.'); return x === '' ? null : Number(x); };   // qty: 1,5 or 1.5
+// --- admin "edit everything" view: every column the ORDER SHEET had, in one form ---
+function readEd() {
+  const E = S.ed, v = id => ($(id) ? $(id).value.trim() : '');
+  if (!$('ed-status')) return E;
+  ['status', 'supId', 'dept', 'by', 'createdAt', 'neededBy', 'orderedAt', 'receivedAt', 'receivedBy', 'invoiceNo', 'invoiceAmt', 'invoiceDate', 'dueDate', 'paidAt', 'payRef'].forEach(k => E.h[k] = v('ed-' + k));
+  E.h.esb = $('ed-esb').checked; E.master = $('ed-master') ? $('ed-master').checked : E.master;
+  document.querySelectorAll('[data-el]').forEach(inp => { const l = E.lines[+inp.dataset.el]; l['_' + inp.dataset.k] = inp.type === 'checkbox' ? inp.checked : inp.value; });
+  return E;
+}
+function editOrder() {
+  const E = S.ed, o = orderBy_(E.id), h = E.h, opt = (list, cur) => list.map(([v, t]) => `<option value="${esc(v)}" ${String(v) === String(cur ?? '') ? 'selected' : ''}>${esc(t)}</option>`).join('');
+  const inp = (k, label, type = 'text', extra = '') => `<label class="f">${label}<input class="in" id="ed-${k}" type="${type}" value="${esc(h[k] ?? '')}" ${extra}></label>`;
+  const lv = (l, k) => l['_' + k] ?? (l[k] ?? '');
+  const docRow = (kind, label) => E[kind].map((d, k) => `<div class="row" style="gap:6px"><a class="small" href="${esc(d.url || '#')}" target="_blank" rel="noopener">${label} ${k + 1}${d.link ? ' (link)' : ''}</a><button class="btn sm danger" data-act="eddoc" data-doc="${kind}:${k}">Hapus</button></div>`).join('') || `<span class="small mute">Belum ada ${label.toLowerCase()}</span>`;
+  modal(`<div class="mhead"><div><h2>Edit ${esc(o.id)}</h2><div class="small mute">Semua kolom bisa diubah, seperti di ORDER SHEET. Tidak ada yang tersimpan sebelum kamu tekan Simpan.</div></div><button class="x" data-close aria-label="Tutup">×</button></div>
+  <div class="mbody">
+   <div class="lab">Order</div>
+   <div class="grid2">
+    <label class="f">Status<select class="in" id="ed-status">${opt(STATUSES.map(x => [x, x]), h.status)}</select></label>
+    <label class="f">Supplier<select class="in" id="ed-supId"><option value="">Belum ditentukan</option>${opt(SUPPLIERS.map(x => [x.id, x.name]), h.supId)}</select></label>
+    <label class="f">Department<select class="in" id="ed-dept">${opt(DEPTS.map(x => [x, x]), h.dept)}</select></label>
+    <label class="f">Dipesan oleh<select class="in" id="ed-by">${h.by && !STAFF_ALL.some(x => x.id === h.by) ? `<option value="${esc(h.by)}" selected>${esc(o.byName || h.by)}</option>` : ''}<option value="">${esc(o.byName || '—')} (tidak terhubung)</option>${opt(STAFF_ALL.map(x => [x.id, x.name + ' · ' + x.dept]), h.by)}</select></label>
+    ${inp('createdAt', 'Tanggal order', 'date')}${inp('neededBy', 'Dibutuhkan', 'date')}
+    ${inp('orderedAt', 'Tanggal Ordered', 'date')}${inp('receivedAt', 'Tanggal diterima', 'date')}
+    ${inp('receivedBy', 'Dicek oleh')}
+   </div>
+   <div class="lab" style="margin-top:6px">Barang</div>
+   <div class="card scroll"><table><thead><tr><th>Barang</th><th>Satuan</th><th class="num">Qty pesan</th><th class="num">Harga est.</th><th class="num">Qty terima</th><th class="num">Harga terima</th><th class="num">Total</th><th>Arsip</th></tr></thead><tbody>
+    ${E.lines.map((l, i) => { const q = numQ(lv(l, 'qtyRec')) ?? numQ(lv(l, 'qty')) ?? 0, pr = numP(lv(l, 'priceRec')) ?? numP(lv(l, 'price')) ?? 0; return `<tr class="${lv(l, 'archived') ? 'arch' : ''}">
+     <td><input class="in" style="min-width:240px;height:34px" data-el="${i}" data-k="name" value="${esc(lv(l, 'name'))}" aria-label="Nama barang baris ${i + 1}">${l.itemId ? '' : '<div class="small mute">tidak terhubung ke Item Master</div>'}</td>
+     <td><input class="in" style="width:80px;height:34px" data-el="${i}" data-k="unit" value="${esc(lv(l, 'unit'))}" aria-label="Satuan baris ${i + 1}"></td>
+     <td class="num"><input class="in" style="width:80px;height:34px;text-align:right" data-el="${i}" data-k="qty" inputmode="decimal" value="${esc(lv(l, 'qty'))}" aria-label="Qty pesan baris ${i + 1}"></td>
+     <td class="num"><input class="in" style="width:110px;height:34px;text-align:right" data-el="${i}" data-k="price" inputmode="numeric" value="${esc(lv(l, 'price'))}" aria-label="Harga estimasi baris ${i + 1}"></td>
+     <td class="num"><input class="in" style="width:80px;height:34px;text-align:right" data-el="${i}" data-k="qtyRec" inputmode="decimal" value="${esc(lv(l, 'qtyRec'))}" placeholder="—" aria-label="Qty terima baris ${i + 1}"></td>
+     <td class="num"><input class="in" style="width:110px;height:34px;text-align:right" data-el="${i}" data-k="priceRec" inputmode="numeric" value="${esc(lv(l, 'priceRec'))}" placeholder="= est." aria-label="Harga terima baris ${i + 1}"></td>
+     <td class="num">${rp(q * pr)}</td>
+     <td class="ac"><input type="checkbox" data-el="${i}" data-k="archived" ${lv(l, 'archived') ? 'checked' : ''} aria-label="Arsipkan baris ${i + 1}"></td></tr>`; }).join('')}
+   </tbody></table></div>
+   <div class="row"><input class="in" id="ed-new" list="ed-items" placeholder="Tambah barang: ketik nama dari Item Master atau nama baru" style="flex:1 1 260px" aria-label="Tambah barang"><datalist id="ed-items">${ITEMS.filter(x => x.active !== false).map(x => `<option value="${esc(x.name)}">`).join('')}</datalist><button class="btn sm" data-act="edaddline">Tambah baris</button></div>
+   <label class="small row" style="gap:6px"><input type="checkbox" id="ed-master" ${E.master !== false ? 'checked' : ''}> Harga terima yang berubah ikut memperbarui Item Master</label>
+   <div class="lab" style="margin-top:6px">Dokumen</div>
+   <div class="grid2"><div style="display:flex;flex-direction:column;gap:6px"><b class="small">Surat jalan</b>${docRow('sj', 'Surat jalan')}</div><div style="display:flex;flex-direction:column;gap:6px"><b class="small">Invoice</b>${docRow('inv', 'Invoice')}</div></div>
+   ${fileBox('ed-sjf', 'Tambah surat jalan', '')}${fileBox('ed-invf', 'Tambah invoice', '')}
+   <div class="lab" style="margin-top:6px">Invoice &amp; pembayaran</div>
+   <div class="grid2">
+    ${inp('invoiceNo', 'No. invoice')}<label class="f">Nilai invoice (Rp)<div class="row" style="gap:6px;flex-wrap:nowrap"><input class="in" id="ed-invoiceAmt" inputmode="numeric" value="${esc(h.invoiceAmt ?? '')}" style="flex:1"><button class="btn sm" data-act="edamt" title="Isi dari total terima">= total</button></div></label>
+    ${inp('invoiceDate', 'Tanggal invoice', 'date')}${inp('dueDate', 'Jatuh tempo', 'date')}
+    ${inp('paidAt', 'Tanggal bayar', 'date')}${inp('payRef', 'Dibayar dari / ref')}
+   </div>
+   <div class="row" style="gap:10px">${E.proof && E.proof.url ? `<a class="small" href="${esc(E.proof.url)}" target="_blank" rel="noopener">Bukti bayar</a><button class="btn sm danger" data-act="edproof">Hapus bukti</button>` : '<span class="small mute">Belum ada bukti bayar</span>'}<label class="small">Ganti bukti <input type="file" id="ed-prooff" accept="image/*,.pdf"></label>
+    <label class="small row" style="gap:6px;margin-left:auto"><input type="checkbox" id="ed-esb" ${h.esb ? 'checked' : ''}> Sudah input ESB</label></div>
+   <div class="row" style="position:sticky;bottom:0;background:var(--bg);padding:10px 0"><button class="btn pri" data-act="edsave">Simpan semua perubahan</button><button class="btn" data-act="edcancel">Batal</button></div>
+  </div>`);
+  $('modal').dataset.order = E.id;
+}
+async function edAction(a, el) {
+  const E = readEd(), o = orderBy_(E.id);
+  if (a === 'edcancel') { S.ed = null; openOrder(E.id); return; }
+  if (a === 'edaddline') {
+    const nm = $('ed-new').value.trim(); if (!nm) { toast('Ketik nama barang dulu'); return; }
+    const it = ITEMS.find(x => x.name.toLowerCase() === nm.toLowerCase());
+    E.lines.push(it ? { itemId: it.id, name: it.name, unit: it.unit, qty: 1, qtyRec: null, price: it.price || null, review: false } : { itemId: null, name: nm, unit: 'pcs', qty: 1, qtyRec: null, price: null, review: true });
+    editOrder(); return;
+  }
+  if (a === 'eddoc') { const [k, i] = el.dataset.doc.split(':'); E[k].splice(+i, 1); editOrder(); return; }
+  if (a === 'edproof') { E.proof = null; editOrder(); return; }
+  if (a === 'edamt') { $('ed-invoiceAmt').value = Math.round(E.lines.filter(l => !(l._archived ?? l.archived)).reduce((s, l) => s + (numQ(l._qtyRec ?? l.qtyRec) ?? numQ(l._qty ?? l.qty) ?? 0) * (numP(l._priceRec ?? l.priceRec) ?? numP(l._price ?? l.price) ?? 0), 0)); return; }
+  if (a !== 'edsave') return;
+  const h = E.h, t = today(), by = S.user && S.user.email || 'admin';
+  if (!h.createdAt) { toast('Tanggal order wajib diisi'); return; }
+  const lines = [];
+  for (const l of E.lines) {
+    const g = k => l['_' + k] !== undefined ? l['_' + k] : l[k];
+    const n = { ...l }; Object.keys(n).filter(k => k[0] === '_').forEach(k => delete n[k]);
+    n.name = String(g('name') || '').trim(); n.unit = String(g('unit') || '').trim();
+    n.qty = numQ(g('qty')); n.price = numP(g('price')); n.qtyRec = numQ(g('qtyRec'));
+    const pr = numP(g('priceRec')); if (pr != null && pr !== n.price) n.priceRec = pr; else delete n.priceRec;
+    if (!n.name) { toast('Ada baris tanpa nama barang'); return; }
+    if (n.qty == null || isNaN(n.qty) || [n.price, n.qtyRec, pr].some(x => x != null && isNaN(x))) { toast('Angka tidak valid di ' + n.name); return; }
+    if (g('archived') && !l.archived) Object.assign(n, { archived: true, archivedAt: t, archivedBy: by });
+    if (!g('archived')) { delete n.archived; delete n.archivedAt; delete n.archivedBy; }
+    lines.push(n);
+  }
+  if (!lines.some(l => !l.archived) && h.status !== 'Cancelled') { toast('Semua barang diarsipkan · pilih status Cancelled kalau order tidak jadi'); return; }
+  await act(async () => {
+    const sj = [...E.sj, ...await collectDocs('ed-sjf', E.id)], inv = [...E.inv, ...await collectDocs('ed-invf', E.id + '_INV')];
+    const pf = $('ed-prooff').files[0], proof = pf ? await uploadFile(pf, E.id, 'payment') : E.proof;
+    const sp = h.supId ? sup(h.supId) : null, st = h.by ? STAFF_ALL.find(x => x.id === h.by) : null;
+    const ou = { status: h.status, supId: h.supId || null, supName: sp ? sp.name : null, dept: h.dept, by: h.by || null, byName: st ? st.name : o.byName || null,
+      createdAt: h.createdAt, neededBy: h.neededBy || null, orderedAt: h.orderedAt || null, receivedAt: h.receivedAt || null, receivedBy: h.receivedBy || null,
+      cancelledAt: h.status === 'Cancelled' ? (o.cancelledAt || t) : null,
+      lines, photos: sj, photo: sj[0] || null, invPhotos: inv, invPhoto: inv[0] || null, updatedAt: serverTimestamp() };
+    const fd_ = { invoiceNo: h.invoiceNo || null, invoiceAmt: numP(h.invoiceAmt), invoiceDate: h.invoiceDate || null, dueDate: h.dueDate || null, paidAt: h.paidAt || null, payRef: h.payRef || null, proof: proof || null, esb: !!h.esb, open: !['Paid', 'Cancelled'].includes(h.status) };
+    const hasFin = E.finExists || Object.entries(fd_).some(([k, v]) => !['open', 'esb'].includes(k) && v != null) || fd_.esb;
+    const b = writeBatch(db); b.update(doc(db, 'orders', E.id), ou); if (hasFin) b.set(doc(db, 'orderFinance', E.id), fd_, { merge: true }); await b.commit();
+    if (hasFin) FIN[E.id] = { ...(FIN[E.id] || {}), ...fd_ };
+    const ch = E.master !== false ? lines.filter((l, i) => !l.archived && l.itemId && l.priceRec != null && l.priceRec !== ((o.lines[i] || {}).priceRec ?? (o.lines[i] || {}).price)) : [];
+    if (ch.length) { await master(ch.map(l => ({ col: 'items', id: l.itemId, update: true, data: { price: l.priceRec, hist: arrayUnion({ date: t, price: l.priceRec, src: 'Harga terima ' + E.id }) } }))); ch.forEach(l => delete HIST[l.itemId]); }
+    const diff = ['status', 'supId', 'dept', 'by', 'createdAt', 'neededBy', 'orderedAt', 'receivedAt', 'receivedBy'].filter(k => (o[k] ?? null) !== (ou[k] ?? null));
+    audit('order.edit', E.id, (o.status !== h.status ? o.status + '→' + h.status + ' · ' : '') + diff.join(',') + (JSON.stringify(o.lines) !== JSON.stringify(lines) ? ' · lines' : '') + (hasFin ? ' · fin' : ''));
+    Object.assign(o, ou, { updatedAt: null }); S.ed = null; openOrder(E.id);
+    toast('Tersimpan' + (ch.length ? ' · ' + ch.length + ' harga Item Master diperbarui' : ''));
+  });
 }
 async function archLine(i) {
   const id = $('modal').dataset.order, o = orderBy_(id); if (!o || !isAdmin()) return;
@@ -676,8 +788,32 @@ async function archLine(i) {
 async function orderAct(a) {
   const o = orderBy_($('modal').dataset.order), s = sup(o.supId), oref = doc(db, 'orders', o.id), fref = doc(db, 'orderFinance', o.id);
   if (a === 'receive') { closeModal(); S.recSel = o.id; go('receive'); return; }
+  if (a === 'reorder') {
+    const ls = live(o).map(l => { const it = l.itemId && item(l.itemId); return it ? { itemId: it.id, name: it.name, unit: it.unit, qty: l.qty, price: it.price, sup: it.sup, review: false } : { itemId: null, name: l.name, unit: l.unit, qty: l.qty, price: null, sup: null, review: true }; });
+    ls.forEach(c => { const ex = S.cart.find(x => x.itemId && x.itemId === c.itemId); if (ex) ex.qty += c.qty; else S.cart.push(c); });
+    S.dept = o.dept; if (isAdmin()) S.staffMode = true; closeModal(); go('order'); toast(ls.length + ' barang dari ' + o.id + ' masuk ke order baru · cek jumlahnya'); return;
+  }
+  if (a === 'edit') {
+    await act(async () => {
+      const fs = await getDoc(fref), F = fs.exists() ? fs.data() : {};
+      S.ed = { id: o.id, lines: (o.lines || []).map(l => ({ ...l })), sj: [...docsOf(o, 'sj')], inv: [...docsOf(o, 'inv')], proof: F.proof || null, finExists: fs.exists(), master: true,
+        h: { status: o.status, supId: o.supId || '', dept: o.dept, by: o.by || '', createdAt: o.createdAt || '', neededBy: o.neededBy || '', orderedAt: o.orderedAt || '', receivedAt: o.receivedAt || '', receivedBy: o.receivedBy || '',
+          invoiceNo: F.invoiceNo || '', invoiceAmt: F.invoiceAmt ?? '', invoiceDate: F.invoiceDate || '', dueDate: F.dueDate || '', paidAt: F.paidAt || '', payRef: F.payRef || '', esb: !!F.esb } };
+      editOrder();
+    });
+    return;
+  }
+  if (a.startsWith('ed')) { edAction(a, S._actEl); return; }
   await act(async () => {
     const t = today();
+    if (a === 'rollback') {
+      const to = BACK[o.status](o), b = writeBatch(db);
+      b.update(oref, { status: to, ...(o.status === 'Cancelled' ? { cancelledAt: null } : {}), updatedAt: serverTimestamp() });
+      if (o.status === 'Paid') b.set(fref, { paidAt: null, payRef: null, open: true }, { merge: true });
+      else if (['Invoiced', 'Received', 'Cancelled'].includes(o.status) && (FIN[o.id] || o.status === 'Invoiced')) b.set(fref, { open: true }, { merge: true });
+      await b.commit(); if (o.status === 'Paid' && FIN[o.id]) Object.assign(FIN[o.id], { paidAt: null, payRef: null, open: true });
+      o.status = to; audit('order.rollback', o.id, BACK_FROM(o, to)); toast(o.id + ' dikembalikan ke ' + to + (to === 'Received' ? ' · data invoice tetap ada, tinggal dicatat ulang' : ''));
+    }
     if (a === 'order') { await updateDoc(oref, { status: 'Ordered', orderedAt: t, updatedAt: serverTimestamp() }); audit('order.approve', o.id); toast(o.id + ' ditandai Ordered'); }
     if (a === 'cancel') { await updateDoc(oref, { status: 'Cancelled', cancelledAt: t, updatedAt: serverTimestamp() }); audit('order.cancel', o.id); toast(o.id + ' dibatalkan'); }
     if (a === 'invoice') {
@@ -1045,7 +1181,7 @@ M.addEventListener('change', e => {
 $('modal').addEventListener('click', async e => {
   const t = e.target;
   const ar = t.closest('[data-arch]'); if (ar) { archLine(Number(ar.dataset.arch)); return; }
-  const a = t.closest('[data-act]'); if (a) { if (a.dataset.act === 'paybatch') doPayBatch(); else orderAct(a.dataset.act); return; }
+  const a = t.closest('[data-act]'); if (a) { S._actEl = a; if (a.dataset.act === 'paybatch') doPayBatch(); else orderAct(a.dataset.act); return; }
   const ad = t.closest('[data-additem]'); if (ad) { const it = item(ad.dataset.additem); addCart(it); S.dept = it.dept; closeModal(); go('order'); toast('Ditambahkan ke order kamu'); return; }
   const ss = t.closest('[data-supsave]'); if (ss) { supSave(ss.dataset.supsave || null); return; }
   const ie = t.closest('[data-itemedit]'); if (ie) { itemForm(ie.dataset.itemedit); return; }
