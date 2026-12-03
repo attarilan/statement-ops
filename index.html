@@ -1240,45 +1240,7 @@ M.addEventListener('click', async e => {
   else if (t.id === 'pin-save') { const p = $('pin-new').value.trim(); if (p.length < 6) { toast('PIN minimal 6 karakter'); return; } act(async () => { await setDoc(doc(db, 'config', 'staffPin'), { pin: p }); PIN = p; audit('pin.change', 'staffPin'); }, 'PIN baru tersimpan'); }
   else if (t.id === 'adm-add') { const em = $('adm-new').value.trim().toLowerCase(); if (!em.includes('@')) return; act(async () => { ADM = [...new Set([...(ADM || []), em])]; await setDoc(doc(db, 'config', 'admins'), { emails: ADM }); audit('admin.add', em); render(); }, 'Admin ditambahkan'); }
   else if ((v = d('admrm'))) act(async () => { ADM = ADM.filter(x => x !== v); await setDoc(doc(db, 'config', 'admins'), { emails: ADM }); audit('admin.remove', v); render(); }, 'Admin dihapus');
-  else if (t.id === 'seed-go') seedImport();
-});
-const keepFocus = (id, fn) => M.addEventListener('input', e => { if (e.target.id !== id) return; fn(e.target.value); const p = e.target.selectionStart; render(); const el = $(id); if (el) { el.focus(); try { el.setSelectionRange(p, p); } catch (_) { } } });
-keepFocus('o-q', v => S.oq = v); keepFocus('st-q', v => S.stQ = v); keepFocus('b-q', v => S.bQ = v); keepFocus('sp-q', v => S.supQ = v); keepFocus('it-q', v => S.itQ = v);
-M.addEventListener('input', e => { if (e.target.id === 'o-new') S.newItem = e.target.value;
-  if (e.target.dataset.rq != null && $('rc-more') && !$('rc-more').dataset.touched) $('rc-more').checked = [...document.querySelectorAll('[data-rq]')].some(x => (parseFloat(x.value.replace(',', '.')) || 0) < Number(x.dataset.rest)); });
-M.addEventListener('change', e => { if (e.target.id === 'rc-more') e.target.dataset.touched = 1; });
-M.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'g-pin') $('g-go').click(); });
-M.addEventListener('change', e => {
-  const t = e.target;
-  if (t.id === 'o-who') { S.who = t.value; LS.set('who', t.value); S.pickWho = false; S.dept = (staffBy(t.value) || {}).dept || S.dept; render(); }
-  else if (t.id === 'o-need') S.needBy = t.value;
-  else if (t.id === 'o-sup') { S.oSup = t.value; S.oq = ''; render(); }
-  else if (t.id === 'o-all') { S.allDept = t.checked; render(); }
-  else if (t.dataset.qi != null) { const c = S.cart[+t.dataset.qi]; c.qty = Math.max(0.1, parseFloat(String(t.value).replace(',', '.')) || 1); render(); }
-  else if (t.hasAttribute('data-sdept')) { S.stDept = t.value; render(); }
-  else if (t.hasAttribute('data-bdept')) { S.bDept = t.value; render(); }
-  else if (t.id === 'b-sup') { S.bSup = t.value; render(); }
-  else if (t.id === 'sp-t') act(async () => { await setDoc(doc(db, 'config', 'targets'), { [S.spendDept]: Number(t.value.replace(/\D/g, '')) || 0 }, { merge: true }); audit('target.set', S.spendDept, t.value); }, 'Target tersimpan');
-  else if (t.id === 'pl-sup') { S.plSup = t.value; S.plRows = null; render(); }
-  else if (t.dataset.plok != null) { S.plRows[+t.dataset.plok].ok = t.checked; render(); }
-  else if (t.id === 'it-off') { S.itShowOff = t.checked; render(); }
-  else if (t.id === 'pl-miss') { S.plMiss = t.checked; render(); }
-});
-$('modal').addEventListener('click', async e => {
-  const t = e.target;
-  const ar = t.closest('[data-arch]'); if (ar) { archLine(Number(ar.dataset.arch)); return; }
-  const a = t.closest('[data-act]'); if (a) { S._actEl = a; if (a.dataset.act === 'paybatch') doPayBatch(); else orderAct(a.dataset.act); return; }
-  const ad = t.closest('[data-additem]'); if (ad) { const it = item(ad.dataset.additem); addCart(it); S.dept = it.dept; closeModal(); go('order'); toast('Ditambahkan ke order kamu'); return; }
-  const ss = t.closest('[data-supsave]'); if (ss) { supSave(ss.dataset.supsave || null); return; }
-  const ie = t.closest('[data-itemedit]'); if (ie) { itemForm(ie.dataset.itemedit); return; }
-  const is = t.closest('[data-itemsave]'); if (is) { itemSave(is.dataset.itemsave || null); return; }
-  const r = t.closest('tr[data-order]'); if (r) openOrder(r.dataset.order);
-});
-$('modal').addEventListener('change', e => { const t = e.target; if (t.dataset.esb) act(async () => { await setDoc(doc(db, 'orderFinance', t.dataset.esb), { esb: t.checked, ...((orderBy_(t.dataset.esb) || {}).status !== 'Paid' && !(fin(orderBy_(t.dataset.esb) || {}).paidAt) ? { open: true } : {}) }, { merge: true }); audit('order.esb', t.dataset.esb, t.checked); }, t.checked ? 'Ditandai sudah input ESB' : 'Tanda ESB dihapus'); });
-</script>
-</body>
-</html>
-<!DOCTYPE html>
+  else if (t.id === 'seed-go') see<!DOCTYPE html>
 <html lang="id">
 <head>
 <meta charset="utf-8">
@@ -2521,6 +2483,44 @@ M.addEventListener('click', async e => {
   else if (t.id === 'adm-add') { const em = $('adm-new').value.trim().toLowerCase(); if (!em.includes('@')) return; act(async () => { ADM = [...new Set([...(ADM || []), em])]; await setDoc(doc(db, 'config', 'admins'), { emails: ADM }); audit('admin.add', em); render(); }, 'Admin ditambahkan'); }
   else if ((v = d('admrm'))) act(async () => { ADM = ADM.filter(x => x !== v); await setDoc(doc(db, 'config', 'admins'), { emails: ADM }); audit('admin.remove', v); render(); }, 'Admin dihapus');
   else if (t.id === 'seed-go') seedImport();
+});
+const keepFocus = (id, fn) => M.addEventListener('input', e => { if (e.target.id !== id) return; fn(e.target.value); const p = e.target.selectionStart; render(); const el = $(id); if (el) { el.focus(); try { el.setSelectionRange(p, p); } catch (_) { } } });
+keepFocus('o-q', v => S.oq = v); keepFocus('st-q', v => S.stQ = v); keepFocus('b-q', v => S.bQ = v); keepFocus('sp-q', v => S.supQ = v); keepFocus('it-q', v => S.itQ = v);
+M.addEventListener('input', e => { if (e.target.id === 'o-new') S.newItem = e.target.value;
+  if (e.target.dataset.rq != null && $('rc-more') && !$('rc-more').dataset.touched) $('rc-more').checked = [...document.querySelectorAll('[data-rq]')].some(x => (parseFloat(x.value.replace(',', '.')) || 0) < Number(x.dataset.rest)); });
+M.addEventListener('change', e => { if (e.target.id === 'rc-more') e.target.dataset.touched = 1; });
+M.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'g-pin') $('g-go').click(); });
+M.addEventListener('change', e => {
+  const t = e.target;
+  if (t.id === 'o-who') { S.who = t.value; LS.set('who', t.value); S.pickWho = false; S.dept = (staffBy(t.value) || {}).dept || S.dept; render(); }
+  else if (t.id === 'o-need') S.needBy = t.value;
+  else if (t.id === 'o-sup') { S.oSup = t.value; S.oq = ''; render(); }
+  else if (t.id === 'o-all') { S.allDept = t.checked; render(); }
+  else if (t.dataset.qi != null) { const c = S.cart[+t.dataset.qi]; c.qty = Math.max(0.1, parseFloat(String(t.value).replace(',', '.')) || 1); render(); }
+  else if (t.hasAttribute('data-sdept')) { S.stDept = t.value; render(); }
+  else if (t.hasAttribute('data-bdept')) { S.bDept = t.value; render(); }
+  else if (t.id === 'b-sup') { S.bSup = t.value; render(); }
+  else if (t.id === 'sp-t') act(async () => { await setDoc(doc(db, 'config', 'targets'), { [S.spendDept]: Number(t.value.replace(/\D/g, '')) || 0 }, { merge: true }); audit('target.set', S.spendDept, t.value); }, 'Target tersimpan');
+  else if (t.id === 'pl-sup') { S.plSup = t.value; S.plRows = null; render(); }
+  else if (t.dataset.plok != null) { S.plRows[+t.dataset.plok].ok = t.checked; render(); }
+  else if (t.id === 'it-off') { S.itShowOff = t.checked; render(); }
+  else if (t.id === 'pl-miss') { S.plMiss = t.checked; render(); }
+});
+$('modal').addEventListener('click', async e => {
+  const t = e.target;
+  const ar = t.closest('[data-arch]'); if (ar) { archLine(Number(ar.dataset.arch)); return; }
+  const a = t.closest('[data-act]'); if (a) { S._actEl = a; if (a.dataset.act === 'paybatch') doPayBatch(); else orderAct(a.dataset.act); return; }
+  const ad = t.closest('[data-additem]'); if (ad) { const it = item(ad.dataset.additem); addCart(it); S.dept = it.dept; closeModal(); go('order'); toast('Ditambahkan ke order kamu'); return; }
+  const ss = t.closest('[data-supsave]'); if (ss) { supSave(ss.dataset.supsave || null); return; }
+  const ie = t.closest('[data-itemedit]'); if (ie) { itemForm(ie.dataset.itemedit); return; }
+  const is = t.closest('[data-itemsave]'); if (is) { itemSave(is.dataset.itemsave || null); return; }
+  const r = t.closest('tr[data-order]'); if (r) openOrder(r.dataset.order);
+});
+$('modal').addEventListener('change', e => { const t = e.target; if (t.dataset.esb) act(async () => { await setDoc(doc(db, 'orderFinance', t.dataset.esb), { esb: t.checked, ...((orderBy_(t.dataset.esb) || {}).status !== 'Paid' && !(fin(orderBy_(t.dataset.esb) || {}).paidAt) ? { open: true } : {}) }, { merge: true }); audit('order.esb', t.dataset.esb, t.checked); }, t.checked ? 'Ditandai sudah input ESB' : 'Tanda ESB dihapus'); });
+</script>
+</body>
+</html>
+dImport();
 });
 const keepFocus = (id, fn) => M.addEventListener('input', e => { if (e.target.id !== id) return; fn(e.target.value); const p = e.target.selectionStart; render(); const el = $(id); if (el) { el.focus(); try { el.setSelectionRange(p, p); } catch (_) { } } });
 keepFocus('o-q', v => S.oq = v); keepFocus('st-q', v => S.stQ = v); keepFocus('b-q', v => S.bQ = v); keepFocus('sp-q', v => S.supQ = v); keepFocus('it-q', v => S.itQ = v);
