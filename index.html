@@ -207,7 +207,23 @@ const supName = id => { const s = sup(id); return s ? s.name : 'Belum ditentukan
 const fin = o => FIN[o.id] || {};
 const isAdmin = () => S.role === 'admin' && !S.staffMode;
 const activeItems = () => ITEMS.filter(i => i.active !== false);
-const lineAmt = l => (l.price || 0) * (l.qtyRec ?? l.qty);
+const linePrice = l => l.priceRec ?? l.price ?? 0;
+const lineAmt = l => linePrice(l) * (l.qtyRec ?? l.qty);
+// documents attached to an order: kind 'sj' (surat jalan / receipt) or 'inv' (invoice). Old orders have a single photo/invPhoto.
+const docsOf = (o, kind) => kind === 'sj' ? (o.photos || (o.photo ? [o.photo] : [])) : (o.invPhotos || (o.invPhoto ? [o.invPhoto] : []));
+const fileBox = (id, label, hint) => `<div class="drop" style="align-items:flex-start"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 3h9l3 3v15H6z"/><path d="M9 9h6M9 13h6M9 17h4"/></svg>
+  <div style="flex:1;display:flex;flex-direction:column;gap:6px"><b class="small">${label}</b>${hint ? `<span class="small mute">${hint}</span>` : ''}
+   <input type="file" id="${id}" multiple accept="image/*,.pdf" aria-label="${label}: pilih satu atau beberapa file">
+   <input class="in" id="${id}-link" placeholder="atau tempel link Google Drive (pisahkan dengan spasi kalau lebih dari satu)" aria-label="${label}: link Google Drive"></div></div>`;
+async function collectDocs(id, orderId) {
+  const out = [], files = [...(($(id) || {}).files || [])];
+  for (let k = 0; k < files.length; k++) out.push(await uploadFile(files[k], orderId, 'receipt'));
+  const links = (($(id + '-link') || {}).value || '').split(/\s+/).map(x => x.trim()).filter(Boolean);
+  for (const u of links) { if (!/^https:\/\//.test(u)) throw new Error('Link harus diawali https:// — ' + u.slice(0, 40)); out.push({ url: u, name: /drive\.google|docs\.google/.test(u) ? 'Link Google Drive' : 'Link', link: true }); }
+  return out;
+}
+const hasDocs = id => !!((($(id) || {}).files || []).length || (($(id + '-link') || {}).value || '').trim());
+const docBtns = (list, label, adm) => list.map((d, k) => adm && d.url ? `<a class="btn sm" style="display:inline-flex;align-items:center;text-decoration:none;color:inherit" href="${esc(d.url)}" target="_blank" rel="noopener">${label}${list.length > 1 ? ' ' + (k + 1) : ''}${d.link ? ' (link)' : ''}</a>` : '').join(' ') || (list.length && !adm ? `<span class="small mute">${label}: ${list.length} file tersimpan</span>` : '');
 const live = o => (o.lines || []).filter(l => !l.archived);
 const estTotal = o => live(o).reduce((a, l) => a + (l.price || 0) * l.qty, 0);
 const recTotal = o => live(o).reduce((a, l) => a + lineAmt(l), 0);
@@ -301,7 +317,7 @@ function listen() {
     on(query(collection(db, 'orderFinance'), where('open', '==', true)), s => { for (const k in F2) delete F2[k]; s.docs.forEach(d => F2[d.id] = d.data()); mf(); });
   }
 }
-const busyForm = () => !!document.querySelector('#main input:focus, #main select:focus') || [...document.querySelectorAll('#main input[type=file]')].some(i => i.files && i.files.length);
+const busyForm = () => !!document.querySelector('#main input:focus, #main select:focus') || [...document.querySelectorAll('#main input[type=file]')].some(i => i.files && i.files.length) || [...document.querySelectorAll('#main input[id$="-link"]')].some(i => i.value.trim());
 let softT; function renderSoft() { clearTimeout(softT); softT = setTimeout(() => { if (busyForm()) renderSoft(); else render(); }, 1500); }
 
 /* ---------- toast / modal ---------- */
@@ -506,24 +522,21 @@ function vReceive() {
    <div class="lab">Cek tiap barang — ubah angkanya kalau kurang</div>
    ${(o.lines || []).map((l, i) => l.archived ? '' : `<div style="display:flex;gap:10px;align-items:center;border-top:1px solid var(--line);padding-top:10px"><div style="flex:1"><b style="font-size:13.5px">${esc(l.name)}</b><br><span class="small mute">dipesan ${l.qty} ${esc(l.unit)}</span></div>
      <label class="small mute" style="display:flex;gap:6px;align-items:center">datang <input class="in" style="width:80px;height:40px" data-rq="${i}" value="${l.qty}" inputmode="decimal" aria-label="Jumlah diterima"></label></div>`).join('')}
-   <div class="drop"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="6" width="18" height="14" rx="2"/><circle cx="12" cy="13" r="3.5"/></svg>
-    <div style="flex:1"><b class="small">Foto surat jalan</b><br><input type="file" id="rc-photo" accept="image/*,.pdf" capture="environment" aria-label="Unggah foto surat jalan"></div></div>
-   <div class="drop"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 3h9l3 3v15H6z"/><path d="M9 9h6M9 13h6M9 17h4"/></svg>
-    <div style="flex:1"><b class="small">Foto invoice</b> <span class="small mute">(kalau invoice ikut datang)</span><br><input type="file" id="rc-inv" accept="image/*,.pdf" capture="environment" aria-label="Unggah foto invoice"></div></div>
+   ${fileBox('rc-photo', 'Foto surat jalan', 'Bisa pilih beberapa foto sekaligus')}
+   ${fileBox('rc-inv', 'Foto invoice', 'Kalau invoice ikut datang')}
    <button class="btn pri" id="rc-go">Konfirmasi diterima</button>
    <div class="small mute">Foto surat jalan wajib. Foto invoice boleh menyusul, admin bisa menambahkannya nanti.</div>
   </div>` : `<div class="card empty">Tidak ada barang yang ditunggu. Order muncul di sini setelah statusnya Ordered.</div>`}`;
 }
 async function confirmReceive() {
-  const o = orderBy_(S.recSel); const f = $('rc-photo').files[0];
-  if (!f) { toast('Tambahkan foto surat jalan dulu'); return; }
+  const o = orderBy_(S.recSel);
+  if (!hasDocs('rc-photo')) { toast('Tambahkan foto atau link surat jalan dulu'); return; }
   const lines = (o.lines || []).map((l, i) => { if (l.archived) return l; const v = parseFloat(String(document.querySelector(`[data-rq="${i}"]`).value).replace(',', '.')); return { ...l, qtyRec: isNaN(v) ? l.qty : v }; });
   const by = $('rc-by').value;
-  const fi = $('rc-inv').files[0];
   await act(async () => {
-    const photo = await uploadFile(f, o.id, 'receipt');
-    const upd = { status: 'Received', receivedAt: today(), receivedBy: by, photo, lines, updatedAt: serverTimestamp() };
-    if (fi) upd.invPhoto = await uploadFile(fi, o.id + '_INV', 'receipt');
+    const photos = await collectDocs('rc-photo', o.id), invPhotos = await collectDocs('rc-inv', o.id + '_INV');
+    const upd = { status: 'Received', receivedAt: today(), receivedBy: by, photo: photos[0], photos, lines, updatedAt: serverTimestamp() };
+    if (invPhotos.length) { upd.invPhoto = invPhotos[0]; upd.invPhotos = invPhotos; }
     await updateDoc(doc(db, 'orders', o.id), upd);
     audit('order.receive', o.id, by);
     const short = lines.filter(l => l.qtyRec < l.qty).length;
@@ -608,6 +621,7 @@ function vBoard() {
 function openOrder(id) {
   const o = orderBy_(id); if (!o) return;
   const s = sup(o.supId), ls = o.lines || [], adm = isAdmin(), F = fin(o);
+  const rcv = ['Received', 'Invoiced', 'Paid'].includes(o.status), editRec = adm && rcv && S.editRec === id;
   const steps = [['Requested', o.createdAt, 'oleh ' + staffName(o)], ['Ordered', o.orderedAt, o.orderedAt ? (s && s.who !== 'admin' ? WHO[s.who] : 'dipesan admin') : ''],
   ['Received', o.receivedAt, o.receivedBy ? 'dicek oleh ' + o.receivedBy : ''], ['Invoiced', F.invoiceDate, F.invoiceNo ? 'invoice ' + F.invoiceNo + ' · ' + rp(F.invoiceAmt) + ' · jatuh tempo ' + fd(F.dueDate) : ''], ['Paid', F.paidAt, F.payRef || '']];
   let actH = '';
@@ -620,19 +634,30 @@ function openOrder(id) {
     else if (o.status === 'Ordered') actH = `<button class="btn pri" data-act="receive">Terima barang ini</button><button class="btn danger" data-act="cancel">Batalkan order</button>`;
     else if (o.status === 'Received') actH = `<div class="grid2" style="width:100%"><label class="f">No. invoice<input class="in" id="iv-no" placeholder="mis. SJ-88213"></label><label class="f">Nilai invoice (Rp)<input class="in" id="iv-amt" inputmode="numeric" value="${Math.round(recTotal(o))}"></label></div>
       <div class="small mute" style="width:100%">Jatuh tempo dihitung dari termin ${esc(s ? s.name : 'supplier')} (${esc(s && s.terms || '—')}, ${s ? s.termsDays || 0 : 0} hari) → <b>${fd(addD(o.receivedAt || today(), s ? s.termsDays || 0 : 0))}</b></div>
-      <label class="f" style="width:100%">Foto invoice${o.invPhoto ? ' · sudah ada, pilih file baru untuk mengganti' : ''}<input type="file" id="iv-photo" class="small" accept="image/*,.pdf" capture="environment"></label>
-      <button class="btn pri" data-act="invoice">Catat invoice</button><button class="btn" data-act="invphoto">Simpan foto saja</button>`;
+      <div style="width:100%">${fileBox('iv-photo', 'Foto invoice' + (docsOf(o, 'inv').length ? ' (tambahan)' : ''), docsOf(o, 'inv').length ? docsOf(o, 'inv').length + ' file sudah tersimpan; yang baru ditambahkan' : '')}</div>
+      <button class="btn pri" data-act="invoice">Catat invoice</button><button class="btn" data-act="invphoto">Simpan dokumen saja</button>`;
     else if (o.status === 'Invoiced') actH = `<label class="f" style="flex:1 1 160px">Dibayar dari<select class="in" id="py-bank"><option>Transfer BCA</option><option>Transfer Mandiri</option><option>Tunai</option></select></label><label class="f" style="flex:1 1 160px">Bukti<input type="file" id="py-proof" class="small" accept="image/*,.pdf"></label><button class="btn pri" data-act="pay">Tandai lunas</button>`;
   }
+  let recH = '';
+  if (adm && rcv) recH = editRec
+    ? `<div style="width:100%;display:flex;flex-direction:column;gap:8px"><div class="small mute">Ubah harga satuan dan jumlah yang benar-benar diterima di tabel atas.${F.invoiceAmt ? ' Nilai invoice (' + rp(F.invoiceAmt) + ') tidak ikut berubah; ubah di invoice kalau perlu.' : ''}</div>
+       <label class="small row" style="gap:6px"><input type="checkbox" id="rp-master" checked> Perbarui juga harga di Item Master (untuk barang yang terhubung)</label>
+       <div class="row"><button class="btn pri" data-act="recsave">Simpan penerimaan</button><button class="btn" data-act="recedit">Batal</button></div></div>`
+    : `<button class="btn" data-act="recedit">Ubah harga / jumlah terima</button>`;
+  const addH = adm && ['Ordered', 'Received', 'Invoiced', 'Paid'].includes(o.status) && !editRec ? `<details style="width:100%"><summary class="small" style="cursor:pointer">Tambah dokumen (surat jalan / invoice)</summary>
+    <div style="display:flex;flex-direction:column;gap:8px;margin-top:8px"><label class="f">Jenis<select class="in" id="ad-kind"><option value="sj">Surat jalan / nota</option><option value="inv">Invoice</option></select></label>
+    ${fileBox('ad-file', 'File atau link', '')}<button class="btn" data-act="adddocs">Simpan dokumen</button></div></details>` : '';
   modal(`<div class="mhead"><div><h2>${esc(o.id)}</h2><div class="small mute">${esc(o.dept)} · ${esc(staffName(o))} · ${esc(o.supName || 'Belum ditentukan')} · dibutuhkan ${fd(o.neededBy)}</div></div><button class="x" data-close aria-label="Tutup">×</button></div>
   <div class="mbody">
    <div class="row">${pill(o.status)} ${live(o).some(l => isShort(o, l)) ? pill('Short') : ''} ${adm && overdue(o) ? '<span class="pill st-Short">Telat bayar</span>' : ''}
     ${adm && ['Received', 'Invoiced', 'Paid'].includes(o.status) ? `<label class="small row" style="gap:6px;margin-left:auto"><input type="checkbox" data-esb="${esc(o.id)}" ${F.esb ? 'checked' : ''}> Sudah input ESB</label>` : ''}</div>
    <div class="facts"><div><span class="lab">Perkiraan</span><b>${rp(estTotal(o))}</b></div>${adm ? `<div><span class="lab">Invoice</span><b>${F.invoiceAmt ? rp(F.invoiceAmt) : '—'}</b></div><div><span class="lab">Jatuh tempo</span><b>${fd(F.dueDate)}</b></div>` : ''}<div><span class="lab">Siapa yang pesan</span><b>${s ? WHO[s.who] || WHO.admin : 'Ditentukan admin'}</b></div></div>
    <div><div class="lab" style="margin-bottom:8px">Riwayat</div><div class="tl">${steps.map(([l, d, n]) => `<div class="${d ? 'done' : ''}"><span style="flex:1"><b class="small">${l}</b> <span class="small mute">${d ? fd(d) : ''}</span><br><span class="small mute">${esc(n)}</span></span></div>`).join('')}${o.status === 'Cancelled' ? '<div class="done"><b class="small" style="color:var(--red)">Dibatalkan</b></div>' : ''}</div>
-    <div class="row" style="margin-top:4px">${adm && o.photo && o.photo.url ? `<a class="btn sm" style="display:inline-flex;align-items:center;text-decoration:none;color:inherit" href="${esc(o.photo.url)}" target="_blank" rel="noopener">Lihat foto surat jalan</a>` : (o.photo ? '<span class="small mute">Foto surat jalan tersimpan</span>' : '')} ${adm && o.invPhoto && o.invPhoto.url ? `<a class="btn sm" style="display:inline-flex;align-items:center;text-decoration:none;color:inherit" href="${esc(o.invPhoto.url)}" target="_blank" rel="noopener">Lihat foto invoice</a>` : (o.invPhoto ? '<span class="small mute">Foto invoice tersimpan</span>' : '')} ${adm && F.proof && F.proof.url ? `<a class="btn sm" style="display:inline-flex;align-items:center;text-decoration:none;color:inherit" href="${esc(F.proof.url)}" target="_blank" rel="noopener">Lihat bukti bayar</a>` : ''}</div></div>
-   <div class="card scroll"><table><thead><tr><th>Barang</th><th class="num">Dipesan</th><th class="num">Diterima</th><th class="num">Est. harga</th>${adm ? '<th></th>' : ''}</tr></thead><tbody>${ls.map((l, i) => `<tr class="${l.archived ? 'arch' : ''}"><td class="wrap"><b>${esc(l.name)}</b>${l.review && !l.archived ? ' <span class="pill st-Review">cek admin</span>' : ''}${l.archived ? ' <span class="small mute">· diarsipkan ' + fd(l.archivedAt) + '</span>' : ''}</td><td class="num">${esc(l.qty)} ${esc(l.unit)}</td><td class="num" style="${isShort(o, l) ? 'color:var(--red);font-weight:700' : ''}">${esc(l.qtyRec ?? '—')}</td><td class="num">${l.price ? rp(l.price * l.qty) : '—'}</td>${adm ? `<td class="ac"><button class="btn sm ${l.archived ? '' : 'danger'}" data-arch="${i}" aria-label="${l.archived ? 'Pulihkan' : 'Arsipkan'} ${esc(l.name)}">${l.archived ? 'Pulihkan' : 'Arsipkan'}</button></td>` : ''}</tr>`).join('')}</tbody></table></div>
+    <div class="row" style="margin-top:4px">${docBtns(docsOf(o, 'sj'), 'Surat jalan', adm)} ${docBtns(docsOf(o, 'inv'), 'Invoice', adm)} ${adm && F.proof && F.proof.url ? `<a class="btn sm" style="display:inline-flex;align-items:center;text-decoration:none;color:inherit" href="${esc(F.proof.url)}" target="_blank" rel="noopener">Lihat bukti bayar</a>` : ''}</div></div>
+   <div class="card scroll"><table><thead><tr><th>Barang</th><th class="num">Dipesan</th><th class="num">Diterima</th><th class="num">Est. harga</th>${rcv ? '<th class="num">Total terima</th>' : ''}${adm ? '<th></th>' : ''}</tr></thead><tbody>${ls.map((l, i) => `<tr class="${l.archived ? 'arch' : ''}"><td class="wrap"><b>${esc(l.name)}</b>${l.review && !l.archived ? ' <span class="pill st-Review">cek admin</span>' : ''}${l.archived ? ' <span class="small mute">· diarsipkan ' + fd(l.archivedAt) + '</span>' : ''}</td><td class="num">${esc(l.qty)} ${esc(l.unit)}</td><td class="num" style="${isShort(o, l) ? 'color:var(--red);font-weight:700' : ''}">${esc(l.qtyRec ?? '—')}</td><td class="num">${l.price ? rp(l.price * l.qty) : '—'}</td>${rcv ? `<td class="num">${editRec && !l.archived ? `<input class="in" style="width:120px;height:34px;text-align:right" data-rp="${i}" inputmode="numeric" value="${linePrice(l) || ''}" aria-label="Harga satuan diterima ${esc(l.name)}"><br><input class="in" style="width:80px;height:30px;text-align:right;margin-top:4px" data-rqe="${i}" inputmode="decimal" value="${l.qtyRec ?? l.qty}" aria-label="Jumlah diterima ${esc(l.name)}">` : (l.priceRec != null && l.priceRec !== l.price ? `<b>${rp(lineAmt(l))}</b><br><span class="small mute">@ ${rp(l.priceRec)}</span>` : (linePrice(l) ? rp(lineAmt(l)) : '—'))}</td>` : ''}${adm ? `<td class="ac"><button class="btn sm ${l.archived ? '' : 'danger'}" data-arch="${i}" aria-label="${l.archived ? 'Pulihkan' : 'Arsipkan'} ${esc(l.name)}">${l.archived ? 'Pulihkan' : 'Arsipkan'}</button></td>` : ''}</tr>`).join('')}</tbody></table></div>
    ${actH ? `<div class="row">${actH}</div>` : ''}
+   ${recH ? `<div class="row">${recH}</div>` : ''}
+   ${addH ? `<div class="row">${addH}</div>` : ''}
    ${!adm ? '<div class="small mute">Harga adalah perkiraan dari Item Master. Invoice dan pembayaran hanya bisa dilihat admin.</div>' : ''}
   </div>`);
   $('modal').dataset.order = id;
@@ -658,15 +683,39 @@ async function orderAct(a) {
     if (a === 'invoice') {
       const no = $('iv-no').value.trim(); if (!no) { toast('Isi nomor invoice'); return; }
       const amt = Number($('iv-amt').value.replace(/\D/g, '')) || Math.round(recTotal(o)), due = addD(o.receivedAt || t, s ? s.termsDays || 0 : 0);
-      const fp = $('iv-photo').files[0], ou = { status: 'Invoiced', updatedAt: serverTimestamp() };
-      if (fp) ou.invPhoto = await uploadFile(fp, o.id + '_INV', 'receipt');
+      const nd = await collectDocs('iv-photo', o.id + '_INV'), ou = { status: 'Invoiced', updatedAt: serverTimestamp() };
+      if (nd.length) { const all = [...docsOf(o, 'inv'), ...nd]; ou.invPhotos = all; ou.invPhoto = all[0]; }
       const b = writeBatch(db); b.update(oref, ou); b.set(fref, { invoiceNo: no, invoiceAmt: amt, invoiceDate: t, dueDate: due, open: true }, { merge: true }); await b.commit();
       audit('order.invoice', o.id, no + ' ' + amt); toast('Invoice tercatat · jatuh tempo ' + fd(due));
     }
+    if (a === 'recedit') { S.editRec = S.editRec === o.id ? null : o.id; openOrder(o.id); return; }
+    if (a === 'recsave') {
+      const lines = (o.lines || []).map((l, i) => {
+        if (l.archived) return l;
+        const p = Number(String(document.querySelector(`[data-rp="${i}"]`).value).replace(/[^\d]/g, ''));
+        const q = parseFloat(String(document.querySelector(`[data-rqe="${i}"]`).value).replace(',', '.'));
+        const n = { ...l, qtyRec: isNaN(q) ? (l.qtyRec ?? l.qty) : q };
+        if (p && p !== l.price) n.priceRec = p; else delete n.priceRec;
+        return n;
+      });
+      await updateDoc(oref, { lines, updatedAt: serverTimestamp() });
+      const ch = lines.filter((l, i) => !l.archived && l.itemId && l.priceRec != null && l.priceRec !== (o.lines[i].priceRec ?? o.lines[i].price));
+      if ($('rp-master').checked && ch.length) await master(ch.map(l => ({ col: 'items', id: l.itemId, update: true, data: { price: l.priceRec, hist: arrayUnion({ date: t, price: l.priceRec, src: 'Harga terima ' + o.id }) } })));
+      ch.forEach(l => delete HIST[l.itemId]);
+      audit('order.receiveprice', o.id, lines.filter(l => l.priceRec != null).map(l => l.name + ' ' + l.priceRec).join(', ').slice(0, 280));
+      S.editRec = null; toast('Penerimaan diperbarui' + (ch.length && $('rp-master').checked ? ' · ' + ch.length + ' harga Item Master ikut diperbarui' : ''));
+    }
+    if (a === 'adddocs') {
+      if (!hasDocs('ad-file')) { toast('Pilih file atau tempel link dulu'); return; }
+      const kind = $('ad-kind').value, nd = await collectDocs('ad-file', o.id + (kind === 'inv' ? '_INV' : ''));
+      const all = [...docsOf(o, kind), ...nd];
+      await updateDoc(oref, kind === 'inv' ? { invPhotos: all, invPhoto: all[0], updatedAt: serverTimestamp() } : { photos: all, photo: all[0], updatedAt: serverTimestamp() });
+      audit('order.adddocs', o.id, kind + ' +' + nd.length); toast(nd.length + ' dokumen ditambahkan');
+    }
     if (a === 'invphoto') {
-      const fp = $('iv-photo').files[0]; if (!fp) { toast('Pilih foto invoice dulu'); return; }
-      const invPhoto = await uploadFile(fp, o.id + '_INV', 'receipt');
-      await updateDoc(oref, { invPhoto, updatedAt: serverTimestamp() }); audit('order.invphoto', o.id);
+      if (!hasDocs('iv-photo')) { toast('Pilih file atau tempel link dulu'); return; }
+      const all = [...docsOf(o, 'inv'), ...await collectDocs('iv-photo', o.id + '_INV')];
+      await updateDoc(oref, { invPhotos: all, invPhoto: all[0], updatedAt: serverTimestamp() }); audit('order.invphoto', o.id, all.length + ' file');
       toast('Foto invoice tersimpan · ' + o.id);
     }
     if (a === 'pay') {
