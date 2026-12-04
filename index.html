@@ -252,6 +252,23 @@ const hasDocs = id => !!((($(id) || {}).files || []).length || (($(id + '-link')
 const docBtns = (list, label, adm) => list.map((d, k) => adm && d.url ? `<a class="btn sm" style="display:inline-flex;align-items:center;text-decoration:none;color:inherit" href="${esc(d.url)}" target="_blank" rel="noopener">${label}${list.length > 1 ? ' ' + (k + 1) : ''}${d.link ? ' (link)' : ''}</a>` : '').join(' ') || (list.length && !adm ? `<span class="small mute">${label}: ${list.length} file tersimpan</span>` : '');
 const live = o => (o.lines || []).filter(l => !l.archived);
 const estTotal = o => live(o).reduce((a, l) => a + (l.price || 0) * l.qty, 0);
+// One "Harga" everywhere: nota price (recorded on receipt, by the bot from a photo or by admin) once a line has arrived, otherwise the estimate.
+const RCVD = ['Received', 'Invoiced', 'Paid'];
+const arrived = (o, l) => RCVD.includes(o.status) || (isPartial(o) && (l.qtyRec || 0) > 0);
+const srcTag = l => l.priceBy === 'bot' ? '<span class="pill st-Partial" title="Dibaca bot dari foto nota, belum dicek admin">dari foto</span>' : '<span class="pill st-Invoiced" title="Harga nota dicatat admin">nota</span>';
+function lineHarga(o, l, short) {
+  const q = l.qtyRec ?? l.qty;
+  if (arrived(o, l) && l.priceRec != null) return `<b>${rp(l.priceRec * q)}</b>${short ? ' ' : '<br>'}<span class="small mute">@ ${rp(l.priceRec)}${short ? '' : ' × ' + q}</span> ${srcTag(l)}`;
+  if (!l.price) return '<span class="mute">—</span>';
+  const qq = arrived(o, l) ? q : l.qty;
+  return `${rp(l.price * qq)}${short ? ' ' : '<br>'}<span class="small mute">@ ${rp(l.price)} · estimasi</span>`;
+}
+function orderHarga(o) {
+  const ls = live(o);
+  if (!RCVD.includes(o.status)) return { amt: estTotal(o), lab: 'estimasi' };
+  const n = ls.filter(l => l.priceRec != null).length;
+  return { amt: ls.reduce((a, l) => a + lineAmt(l), 0), lab: n && n === ls.length ? 'nota' : n ? 'sebagian nota' : 'estimasi' };
+}
 const recTotal = o => live(o).reduce((a, l) => a + lineAmt(l), 0);
 const isShort = (o, l) => ['Received', 'Invoiced', 'Paid'].includes(o.status) && l.qtyRec != null && l.qtyRec < l.qty;
 const overdue = o => o.status === 'Invoiced' && fin(o).dueDate && fin(o).dueDate < today();
@@ -515,12 +532,12 @@ function lineRows(f, list = orders()) {
 }
 function itemTable(rows, admin) {
   if (!rows.length) return `<div class="card empty">Tidak ada barang yang cocok. Coba kata atau status lain.</div>`;
-  return `<div class="card scroll"><table><thead><tr><th>Tanggal</th><th>Barang</th><th>Status</th><th class="num">Qty</th><th>Satuan</th><th>Supplier</th><th>Dept · oleh</th><th class="num">Est. harga</th><th class="num">Total</th><th>Diterima</th>${admin ? '<th>Jatuh tempo</th><th>ESB</th>' : ''}<th>Order</th></tr></thead><tbody>${rows.map(({ l, o }) => {
+  return `<div class="card scroll"><table><thead><tr><th>Tanggal</th><th>Barang</th><th>Status</th><th class="num">Qty</th><th>Satuan</th><th>Supplier</th><th>Dept · oleh</th><th class="num">Harga</th><th>Diterima</th>${admin ? '<th>Jatuh tempo</th><th>ESB</th>' : ''}<th>Order</th></tr></thead><tbody>${rows.map(({ l, o }) => {
     const sh = isShort(o, l), F = fin(o); const qty = l.qtyRec != null && (o.status !== 'Ordered' || isPartial(o)) ? `${l.qtyRec} / ${l.qty}` : l.qty;
     return `<tr class="click d-${stOf(o)}" data-st="${stOf(o)}" data-order="${esc(o.id)}"><td>${fd(o.createdAt)}</td>
     <td style="font-weight:600;${l.review ? 'color:var(--blu)' : ''}">${esc(l.name)}${l.review ? ' · cek' : ''}</td><td>${pill(stOf(o))} ${sh ? pill('Short') : ''}</td><td class="num" style="font-weight:600;${sh ? 'color:var(--red)' : ''}">${esc(qty)}</td><td>${esc(l.unit)}</td>
     <td>${esc(o.supName || supName(o.supId))}</td><td>${dpTag(o.dept)} <span class="small">${esc(staffName(o))}</span></td>
-    <td class="num">${l.price ? num(l.price) : '—'}</td><td class="num"><b>${l.price ? num(l.price * l.qty) : '—'}</b></td><td>${fd(o.receivedAt)}</td>
+    <td class="num">${lineHarga(o, l)}</td><td>${fd(o.receivedAt)}</td>
     ${admin ? `<td style="font-weight:600;color:${overdue(o) ? 'var(--red)' : 'inherit'}">${o.status === 'Paid' ? 'lunas ' + fd(F.paidAt) : F.dueDate ? fd(F.dueDate) + (overdue(o) ? ' · telat' : '') : '—'}</td><td>${F.esb ? '✓' : ''}</td>` : ''}
     <td><b class="small" style="color:var(--acc)">${esc(o.id.slice(-10))}</b></td></tr>`;
   }).join('')}</tbody></table></div>`;
@@ -630,10 +647,10 @@ function vBoard() {
     const os = all.filter(o => matchStatus(o, f.status === 'Short' ? 'All' : f.status) && (f.status !== 'Short' || live(o).some(l => isShort(o, l))) && (f.dept === 'All' || o.dept === f.dept) && (f.sup === 'All' || o.supId === f.sup) &&
       (!q || o.id.toLowerCase().includes(q) || (o.supName || '').toLowerCase().includes(q) || live(o).some(l => l.name.toLowerCase().includes(q))));
     const canPay = S.bStatus === 'Invoiced';
-    body = os.length ? `<div class="card scroll"><table><thead><tr>${canPay ? '<th></th>' : ''}<th>Order</th><th>Status</th><th>Dept · oleh</th><th>Supplier</th><th>Barang</th><th class="num">Est.</th><th class="num">Invoice</th><th>Tgl pesan</th><th>Tgl terima</th><th>Jatuh tempo</th><th>ESB</th></tr></thead><tbody>${os.map(o => {
+    body = os.length ? `<div class="card scroll"><table><thead><tr>${canPay ? '<th></th>' : ''}<th>Order</th><th>Status</th><th>Dept · oleh</th><th>Supplier</th><th>Barang</th><th class="num">Harga</th><th class="num">Invoice</th><th>Tgl pesan</th><th>Tgl terima</th><th>Jatuh tempo</th><th>ESB</th></tr></thead><tbody>${os.map(o => {
       const ls = live(o), sh = ls.some(l => isShort(o, l)), F = fin(o);
       return `<tr class="click d-${stOf(o)}" data-st="${stOf(o)}" data-order="${esc(o.id)}">${canPay ? `<td><input type="checkbox" data-pay="${esc(o.id)}" ${S.paySel.includes(o.id) ? 'checked' : ''} aria-label="Pilih untuk dibayar"></td>` : ''}<td><b style="color:var(--acc)">${esc(o.id)}</b></td><td>${pill(stOf(o))} ${sh ? pill('Short') : ''} ${overdue(o) ? pill('Late') : ''}</td><td>${dpTag(o.dept)} <span class="small">${esc(staffName(o))}</span></td><td>${esc(o.supName || 'Belum ditentukan')}</td>
-      <td class="mute">${esc((ls[0] || { name: '' }).name.split(' - ').slice(0, 2).join(' - '))}${ls.length > 1 ? ' +' + (ls.length - 1) : ''}</td><td class="num">${estTotal(o) ? num(estTotal(o)) : '—'}</td><td class="num"><b class="${o.status === 'Paid' ? 'money-ok' : overdue(o) ? 'money-late' : ''}">${F.invoiceAmt ? num(F.invoiceAmt) : '—'}</b>${invsOf(F).length > 1 || F.moreInv ? `<br><span class="small mute">${invsOf(F).length} invoice${F.moreInv ? ' + menyusul' : ''}</span>` : ''}</td>
+      <td class="mute">${esc((ls[0] || { name: '' }).name.split(' - ').slice(0, 2).join(' - '))}${ls.length > 1 ? ' +' + (ls.length - 1) : ''}</td><td class="num">${(h => h.amt ? `${num(h.amt)}<br><span class="small ${h.lab === 'estimasi' ? 'mute' : ''}" style="${h.lab === 'estimasi' ? '' : 'color:var(--pur);font-weight:600'}">${h.lab}</span>` : '—')(orderHarga(o))}</td><td class="num"><b class="${o.status === 'Paid' ? 'money-ok' : overdue(o) ? 'money-late' : ''}">${F.invoiceAmt ? num(F.invoiceAmt) : '—'}</b>${invsOf(F).length > 1 || F.moreInv ? `<br><span class="small mute">${invsOf(F).length} invoice${F.moreInv ? ' + menyusul' : ''}</span>` : ''}</td>
       <td>${fd(o.orderedAt)}</td><td>${fd(o.receivedAt)}</td><td style="font-weight:600;color:${overdue(o) ? 'var(--red)' : o.status === 'Paid' ? 'var(--acc)' : o.status === 'Received' ? 'var(--amb)' : 'inherit'}">${o.status === 'Paid' ? 'lunas ' + fd(F.paidAt) : F.dueDate ? fd(F.dueDate) + (overdue(o) ? ' · telat' : '') : o.status === 'Received' ? 'belum ada invoice' : F.moreInv ? 'tunggu invoice' : '—'}</td><td>${F.esb ? '✓' : ''}</td></tr>`;
     }).join('')}</tbody></table></div>
       ${canPay ? `<div class="row"><button class="btn pri" id="pay-go" ${S.paySel.length ? '' : 'disabled'}>Bayar ${S.paySel.length || ''} terpilih</button><span class="small mute">Centang invoice dari satu supplier untuk dibayar dalam satu transfer.</span></div>` : ''}`
@@ -689,7 +706,7 @@ function openOrder(id) {
   const delH = (o.deliveries || []).length ? `<div class="sec d-Partial"><div class="lab">Kiriman (${o.deliveries.length})${isPartial(o) ? ' · sisanya menyusul' : ''}</div>${o.deliveries.map(d => `<div class="small"><b>Kiriman ${d.n}</b> · ${fd(d.date)} · ${esc(d.by || '')}<br><span class="mute">${(d.items || []).map(x => esc(((o.lines[x.i] || {}).name || '?').split(' - ').slice(0, 2).join(' - ')) + ' <b>' + x.q + '</b>').join(' · ')}</span></div>`).join('')}</div>` : '';
   let recH = '';
   if (adm && rcv) recH = editRec
-    ? `<div style="width:100%;display:flex;flex-direction:column;gap:8px"><div class="small mute">Ubah harga satuan dan jumlah yang benar-benar diterima di tabel atas.${F.invoiceAmt ? ' Nilai invoice (' + rp(F.invoiceAmt) + ') tidak ikut berubah; ubah di invoice kalau perlu.' : ''}</div>
+    ? `<div style="width:100%;display:flex;flex-direction:column;gap:8px"><div class="small mute">Isi harga satuan di nota dan jumlah yang benar-benar diterima di tabel atas. Kosongkan harga kalau belum ada nota (dipakai estimasi).${F.invoiceAmt ? ' Nilai invoice (' + rp(F.invoiceAmt) + ') tidak ikut berubah; ubah di invoice kalau perlu.' : ''}</div>
        <label class="small row" style="gap:6px"><input type="checkbox" id="rp-master" checked> Perbarui juga harga di Item Master (untuk barang yang terhubung)</label>
        <div class="row"><button class="btn pri" data-act="recsave">Simpan penerimaan</button><button class="btn" data-act="recedit">Batal</button></div></div>`
     : `<button class="btn" data-act="recedit">Ubah harga / jumlah terima</button>`;
@@ -701,10 +718,10 @@ function openOrder(id) {
    ${adm ? `<div class="row"><button class="btn sm" data-act="edit">Edit semua kolom</button>${BACK[o.status] ? `<button class="btn sm" data-act="rollback">Kembalikan ke ${BACK[o.status](o)}</button>` : ''}<button class="btn sm" data-act="reorder">Pesan lagi</button></div>` : (live(o).length ? `<div class="row"><button class="btn sm" data-act="reorder">Pesan lagi</button></div>` : '')}
    <div class="row">${pill(stOf(o))} ${dpTag(o.dept)} ${live(o).some(l => isShort(o, l)) ? pill('Short') : ''} ${adm && overdue(o) ? pill('Late') : ''}
     ${adm && ['Received', 'Invoiced', 'Paid'].includes(o.status) ? `<label class="small row" style="gap:6px;margin-left:auto"><input type="checkbox" data-esb="${esc(o.id)}" ${F.esb ? 'checked' : ''}> Sudah input ESB</label>` : ''}</div>
-   <div class="facts"><div><span class="lab">Perkiraan</span><b>${rp(estTotal(o))}</b></div>${adm ? `<div><span class="lab">Invoice</span><b style="color:var(--pur)">${F.invoiceAmt ? rp(F.invoiceAmt) : '—'}</b></div><div><span class="lab">${o.status === 'Paid' ? 'Lunas' : 'Jatuh tempo'}</span><b class="${o.status === 'Paid' ? 'money-ok' : overdue(o) ? 'money-late' : ''}">${fd(o.status === 'Paid' ? F.paidAt : F.dueDate)}</b></div>` : ''}<div><span class="lab">Siapa yang pesan</span><b>${s ? WHO[s.who] || WHO.admin : 'Ditentukan admin'}</b></div></div>
+   <div class="facts"><div><span class="lab">Harga · ${orderHarga(o).lab}</span><b>${rp(orderHarga(o).amt)}</b></div>${adm ? `<div><span class="lab">Invoice</span><b style="color:var(--pur)">${F.invoiceAmt ? rp(F.invoiceAmt) : '—'}</b></div><div><span class="lab">${o.status === 'Paid' ? 'Lunas' : 'Jatuh tempo'}</span><b class="${o.status === 'Paid' ? 'money-ok' : overdue(o) ? 'money-late' : ''}">${fd(o.status === 'Paid' ? F.paidAt : F.dueDate)}</b></div>` : ''}<div><span class="lab">Siapa yang pesan</span><b>${s ? WHO[s.who] || WHO.admin : 'Ditentukan admin'}</b></div></div>
    <div><div class="lab" style="margin-bottom:8px">Riwayat</div><div class="tl">${steps.map(([l, d, n]) => `<div class="${d ? 'done' : ''} d-${l}"><span style="flex:1"><b class="small">${l}</b> <span class="small mute">${d ? fd(d) : ''}</span><br><span class="small mute">${esc(n)}</span></span></div>`).join('')}${o.status === 'Cancelled' ? '<div class="done"><b class="small" style="color:var(--red)">Dibatalkan</b></div>' : ''}</div>
     <div class="row" style="margin-top:4px">${docBtns(docsOf(o, 'sj'), 'Surat jalan', adm)} ${docBtns(docsOf(o, 'inv'), 'Invoice', adm)} ${adm && F.proof && F.proof.url ? `<a class="btn sm" style="display:inline-flex;align-items:center;text-decoration:none;color:inherit" href="${esc(F.proof.url)}" target="_blank" rel="noopener">Lihat bukti bayar</a>` : ''}</div></div>
-   <div class="card scroll"><table><thead><tr><th>Barang</th><th class="num">Dipesan</th><th class="num">Diterima</th><th class="num">Est. harga</th>${rcv ? '<th class="num">Total terima</th>' : ''}${adm ? '<th></th>' : ''}</tr></thead><tbody>${ls.map((l, i) => `<tr class="${l.archived ? 'arch' : ''}"><td class="wrap"><b>${esc(l.name)}</b>${l.review && !l.archived ? ' <span class="pill st-Review">cek admin</span>' : ''}${l.archived ? ' <span class="small mute">· diarsipkan ' + fd(l.archivedAt) + '</span>' : ''}</td><td class="num">${esc(l.qty)} ${esc(l.unit)}</td><td class="num" style="${isShort(o, l) ? 'color:var(--red);font-weight:700' : ''}">${esc(l.qtyRec ?? '—')}</td><td class="num">${l.price ? rp(l.price * l.qty) : '—'}</td>${rcv ? `<td class="num">${editRec && !l.archived ? `<input class="in" style="width:120px;height:34px;text-align:right" data-rp="${i}" inputmode="numeric" value="${linePrice(l) || ''}" aria-label="Harga satuan diterima ${esc(l.name)}"><br><input class="in" style="width:80px;height:30px;text-align:right;margin-top:4px" data-rqe="${i}" inputmode="decimal" value="${l.qtyRec ?? l.qty}" aria-label="Jumlah diterima ${esc(l.name)}">` : (l.priceRec != null && l.priceRec !== l.price ? `<b>${rp(lineAmt(l))}</b><br><span class="small mute">@ ${rp(l.priceRec)}</span>${l.priceBy === 'bot' ? '<br><span class="pill st-Partial" title="Dibaca bot dari foto nota, belum dicek admin">dari foto</span>' : ''}` : (linePrice(l) ? rp(lineAmt(l)) : '—'))}</td>` : ''}${adm ? `<td class="ac"><button class="btn sm ${l.archived ? '' : 'danger'}" data-arch="${i}" aria-label="${l.archived ? 'Pulihkan' : 'Arsipkan'} ${esc(l.name)}">${l.archived ? 'Pulihkan' : 'Arsipkan'}</button></td>` : ''}</tr>`).join('')}</tbody></table></div>
+   <div class="card scroll"><table><thead><tr><th>Barang</th><th class="num">Dipesan</th><th class="num">Diterima</th><th class="num">Harga</th>${adm ? '<th></th>' : ''}</tr></thead><tbody>${ls.map((l, i) => `<tr class="${l.archived ? 'arch' : ''}"><td class="wrap"><b>${esc(l.name)}</b>${l.review && !l.archived ? ' <span class="pill st-Review">cek admin</span>' : ''}${l.archived ? ' <span class="small mute">· diarsipkan ' + fd(l.archivedAt) + '</span>' : ''}</td><td class="num">${esc(l.qty)} ${esc(l.unit)}</td><td class="num" style="${isShort(o, l) ? 'color:var(--red);font-weight:700' : ''}">${esc(l.qtyRec ?? '—')}</td><td class="num">${editRec && !l.archived ? `<input class="in" style="width:120px;height:34px;text-align:right" data-rp="${i}" inputmode="numeric" value="${l.priceRec ?? ''}" placeholder="${l.price ? 'est. ' + l.price : 'harga nota'}" aria-label="Harga nota per satuan ${esc(l.name)}"><br><input class="in" style="width:80px;height:30px;text-align:right;margin-top:4px" data-rqe="${i}" inputmode="decimal" value="${l.qtyRec ?? l.qty}" aria-label="Jumlah diterima ${esc(l.name)}">` : lineHarga(o, l)}</td>${adm ? `<td class="ac"><button class="btn sm ${l.archived ? '' : 'danger'}" data-arch="${i}" aria-label="${l.archived ? 'Pulihkan' : 'Arsipkan'} ${esc(l.name)}">${l.archived ? 'Pulihkan' : 'Arsipkan'}</button></td>` : ''}</tr>`).join('')}</tbody></table></div>
    ${actH ? `<div class="row">${actH}</div>` : ''}
    ${recH ? `<div class="row">${recH}</div>` : ''}
    ${delH}${finH}
@@ -747,14 +764,14 @@ function editOrder() {
     ${inp('receivedBy', 'Dicek oleh')}
    </div></div>
    <div class="lab" style="margin-top:6px">Barang</div>
-   <div class="card scroll"><table><thead><tr><th>Barang</th><th>Satuan</th><th class="num">Qty pesan</th><th class="num">Harga est.</th><th class="num">Qty terima</th><th class="num">Harga terima</th><th class="num">Total</th><th>Arsip</th></tr></thead><tbody>
+   <div class="card scroll"><table><thead><tr><th>Barang</th><th>Satuan</th><th class="num">Qty pesan</th><th class="num">Harga est.</th><th class="num">Qty terima</th><th class="num">Harga nota</th><th class="num">Total</th><th>Arsip</th></tr></thead><tbody>
     ${E.lines.map((l, i) => { const q = numQ(lv(l, 'qtyRec')) ?? numQ(lv(l, 'qty')) ?? 0, pr = numP(lv(l, 'priceRec')) ?? numP(lv(l, 'price')) ?? 0; return `<tr class="${lv(l, 'archived') ? 'arch' : ''}">
      <td><input class="in" style="min-width:240px;height:34px" data-el="${i}" data-k="name" value="${esc(lv(l, 'name'))}" aria-label="Nama barang baris ${i + 1}">${l.itemId ? '' : '<div class="small mute">tidak terhubung ke Item Master</div>'}</td>
      <td><input class="in" style="width:80px;height:34px" data-el="${i}" data-k="unit" value="${esc(lv(l, 'unit'))}" aria-label="Satuan baris ${i + 1}"></td>
      <td class="num"><input class="in" style="width:80px;height:34px;text-align:right" data-el="${i}" data-k="qty" inputmode="decimal" value="${esc(lv(l, 'qty'))}" aria-label="Qty pesan baris ${i + 1}"></td>
      <td class="num"><input class="in" style="width:110px;height:34px;text-align:right" data-el="${i}" data-k="price" inputmode="numeric" value="${esc(lv(l, 'price'))}" aria-label="Harga estimasi baris ${i + 1}"></td>
      <td class="num"><input class="in" style="width:80px;height:34px;text-align:right" data-el="${i}" data-k="qtyRec" inputmode="decimal" value="${esc(lv(l, 'qtyRec'))}" placeholder="—" aria-label="Qty terima baris ${i + 1}"></td>
-     <td class="num"><input class="in" style="width:110px;height:34px;text-align:right" data-el="${i}" data-k="priceRec" inputmode="numeric" value="${esc(lv(l, 'priceRec'))}" placeholder="= est." aria-label="Harga terima baris ${i + 1}">${l.priceBy === 'bot' ? '<div class="small" style="color:var(--tea)">dari foto (bot)</div>' : ''}</td>
+     <td class="num"><input class="in" style="width:110px;height:34px;text-align:right" data-el="${i}" data-k="priceRec" inputmode="numeric" value="${esc(lv(l, 'priceRec'))}" placeholder="kosong = estimasi" aria-label="Harga nota baris ${i + 1}">${l.priceRec != null ? `<div class="small" style="color:${l.priceBy === 'bot' ? 'var(--tea)' : 'var(--pur)'}">${l.priceBy === 'bot' ? 'dari foto (bot)' : 'nota'}</div>` : ''}</td>
      <td class="num">${rp(q * pr)}</td>
      <td class="ac"><input type="checkbox" data-el="${i}" data-k="archived" ${lv(l, 'archived') ? 'checked' : ''} aria-label="Arsipkan baris ${i + 1}"></td></tr>`; }).join('')}
    </tbody></table></div>
@@ -804,8 +821,8 @@ async function edAction(a, el) {
     const n = { ...l }; Object.keys(n).filter(k => k[0] === '_').forEach(k => delete n[k]);
     n.name = String(g('name') || '').trim(); n.unit = String(g('unit') || '').trim();
     n.qty = numQ(g('qty')); n.price = numP(g('price')); n.qtyRec = numQ(g('qtyRec'));
-    const pr = numP(g('priceRec')); if (pr != null && pr !== n.price) n.priceRec = pr; else delete n.priceRec;
-    if (n.priceRec !== l.priceRec) delete n.priceBy;
+    const pr = numP(g('priceRec')); if (pr != null) n.priceRec = pr; else delete n.priceRec;
+    if (n.priceRec !== l.priceRec) { if (n.priceRec != null) n.priceBy = 'admin'; else delete n.priceBy; }
     if (!n.name) { toast('Ada baris tanpa nama barang'); return; }
     if (n.qty == null || isNaN(n.qty) || [n.price, n.qtyRec, pr].some(x => x != null && isNaN(x))) { toast('Angka tidak valid di ' + n.name); return; }
     if (g('archived') && !l.archived) Object.assign(n, { archived: true, archivedAt: t, archivedBy: by });
@@ -910,11 +927,11 @@ async function orderAct(a) {
     if (a === 'recsave') {
       const lines = (o.lines || []).map((l, i) => {
         if (l.archived) return l;
-        const p = Number(String(document.querySelector(`[data-rp="${i}"]`).value).replace(/[^\d]/g, ''));
+        const pv = String(document.querySelector(`[data-rp="${i}"]`).value).replace(/[^\d]/g, ''), p = pv === '' ? null : Number(pv);
         const q = parseFloat(String(document.querySelector(`[data-rqe="${i}"]`).value).replace(',', '.'));
         const n = { ...l, qtyRec: isNaN(q) ? (l.qtyRec ?? l.qty) : q };
-        if (p && p !== l.price) n.priceRec = p; else delete n.priceRec;
-        if (n.priceRec !== l.priceRec) delete n.priceBy;
+        if (p != null) n.priceRec = p; else delete n.priceRec;
+        if (n.priceRec !== l.priceRec) { if (n.priceRec != null) n.priceBy = 'admin'; else delete n.priceBy; }
         return n;
       });
       await updateDoc(oref, { lines, updatedAt: serverTimestamp() });
